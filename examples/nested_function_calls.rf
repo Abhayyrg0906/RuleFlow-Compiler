@@ -1,0 +1,21 @@
+// Example: Demonstrates nested user-defined and built-in function calls
+FUNCTION DoubleValue(n: INTEGER) RETURNS INTEGER:
+    RETURN n * 2
+END
+
+FUNCTION AddTax(amount: DECIMAL, tax_percent: DECIMAL) RETURNS DECIMAL:
+    RETURN amount + (amount * tax_percent / 100)
+END
+
+FUNCTION FinalPayable(base: INTEGER, bonus: INTEGER) RETURNS INTEGER:
+    boosted = DoubleValue(bonus)
+    RETURN base + boosted
+END
+
+RULE BillingSummary:
+    base_fee = 500
+    bonus_units = 25
+    gross = FinalPayable(base_fee, bonus_units)
+    with_tax = AddTax(gross, 18.0)
+    rounded_bill = ROUND(MAX(with_tax, ABS(-100.0)))
+END

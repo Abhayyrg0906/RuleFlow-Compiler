@@ -1,0 +1,6 @@
+// Example: Demonstrates LEX001 Invalid Character error during lexical analysis
+RULE LexicalErrorDemo:
+    price = 100
+    // '@' is not a valid RuleFlow operator or delimiter
+    total = price @ 2
+END

@@ -458,6 +458,43 @@ def test_diagnostic_example_files_trigger_expected_diagnostics():
         ana5.analyze()
     assert len(ana5.diagnostics) >= 3
 
+    # 6. lexical_error.rf
+    code6 = (ex_dir / "lexical_error.rf").read_text(encoding="utf-8")
+    with pytest.raises(LexerError) as exc6:
+        Lexer(code6).tokenize()
+    assert exc6.value.diagnostic.code == DiagnosticCode.LEX_INVALID_CHAR
+    assert exc6.value.diagnostic.category == DiagnosticCategory.LEXICAL
+
+    # 7. runtime_division_error.rf
+    from tests.test_execution import run_pipeline
+
+    code7 = (ex_dir / "runtime_division_error.rf").read_text(encoding="utf-8")
+    res7 = run_pipeline(code7)
+    assert res7.status == "failed"
+    assert res7.diagnostic is not None
+    assert res7.diagnostic.code == DiagnosticCode.RUN_DIVISION_BY_ZERO
+    assert res7.diagnostic.category == DiagnosticCategory.RUNTIME
+
+
+def test_new_valid_example_programs_end_to_end():
+    """Verify boolean_logic.rf and nested_function_calls.rf compile and execute cleanly."""
+    from pathlib import Path
+    from tests.test_execution import run_pipeline
+
+    ex_dir = Path(__file__).parent.parent / "examples"
+
+    res_bool = run_pipeline((ex_dir / "boolean_logic.rf").read_text(encoding="utf-8"))
+    assert res_bool.status == "success"
+    assert res_bool.outputs["is_allowed"] is True
+    assert res_bool.outputs["priority_entry"] is True
+    assert res_bool.outputs["access_status"] == "Granted"
+
+    res_nested = run_pipeline((ex_dir / "nested_function_calls.rf").read_text(encoding="utf-8"))
+    assert res_nested.status == "success"
+    assert res_nested.outputs["gross"] == 550
+    assert res_nested.outputs["with_tax"] == 649.0
+    assert res_nested.outputs["rounded_bill"] == 649
+
 
 # -------------------------------------------------------------
 # 9. DataFrame Serialization Regression Test

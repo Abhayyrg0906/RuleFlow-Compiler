@@ -1,0 +1,7 @@
+// Example: Demonstrates RUN001 runtime division-by-zero handling in the VM
+RULE RuntimeDivisionDemo:
+    numerator = 100
+    // Computed zero divisor passes static literal checks and is caught at runtime
+    divisor = 5 - 5
+    quotient = numerator / divisor
+END

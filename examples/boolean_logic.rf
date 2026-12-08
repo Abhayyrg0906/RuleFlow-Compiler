@@ -1,0 +1,16 @@
+// Example: Demonstrates BOOLEAN variables, relational comparisons, and AND / OR / NOT logic
+RULE AccessControl:
+    age = 22
+    has_badge = 1 == 1
+    is_suspended = 10 < 5
+
+    is_adult = age >= 18
+    is_allowed = (is_adult AND has_badge) AND NOT is_suspended
+    priority_entry = is_allowed OR age >= 65
+
+    IF priority_entry THEN
+        access_status = "Granted"
+    ELSE
+        access_status = "Denied"
+    END
+END
