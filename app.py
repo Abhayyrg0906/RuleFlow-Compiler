@@ -1405,6 +1405,13 @@ selected_example_name = st.sidebar.selectbox(
     help="Choose an existing test program or write your own custom RuleFlow rules.",
 )
 
+# Clear stale compilation results when switching between programs/examples
+if "last_selected_example" not in st.session_state:
+    st.session_state["last_selected_example"] = selected_example_name
+elif st.session_state["last_selected_example"] != selected_example_name:
+    st.session_state["last_selected_example"] = selected_example_name
+    st.session_state["pipeline_results"] = None
+
 # Default program content
 default_code = (
     "// Write your RuleFlow code here\n"
@@ -1584,16 +1591,22 @@ render_html(
 # -------------------------------------------------------------
 failed_stage_idx = pipeline_results.get("failed_stage") if pipeline_results else None
 
+active_source_text = (
+    pipeline_results["source_code"]
+    if pipeline_results and "source_code" in pipeline_results
+    else default_code
+)
+
 arch_placeholder = st.empty()
 render_html_into(
     arch_placeholder,
-    build_architecture_pipeline_html(pipeline_results, default_code),
+    build_architecture_pipeline_html(pipeline_results, active_source_text),
 )
 
 # -------------------------------------------------------------
 # Dashboard KPI Overview Cards
 # -------------------------------------------------------------
-source_lines_count = len(default_code.strip().splitlines())
+source_lines_count = len(active_source_text.strip().splitlines()) if active_source_text.strip() else 0
 active_file_label = selected_example_name if selected_example_name != "Custom Program" else "Custom Code"
 
 diag_count = len(pipeline_results.get("diagnostics", [])) if pipeline_results else 0
@@ -1701,6 +1714,7 @@ if clear_btn:
 # -------------------------------------------------------------
 if compile_btn:
     results: Dict[str, Any] = {
+        "source_code": source_code,
         "failed_stage": None,
         "error_message": None,
         "diagnostics": [],

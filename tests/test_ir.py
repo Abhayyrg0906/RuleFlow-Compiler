@@ -520,4 +520,28 @@ def test_ir_function_instructions_classes():
     assert ret_inst.to_dict()["value"] == "t0"
 
 
+def test_ir_deeply_nested_arithmetic_and_compound_logic():
+    """Verify IR generation for deeply nested arithmetic and compound short-circuit logical expressions."""
+    code = """
+    RULE ComplexIR:
+        res = ((a + b) * (c - d)) / (e + 1)
+        flag = (a > 0 AND b > 0) OR (c == 1)
+    END
+    """
+    ir = generate_ir(code)
+    bin_ops = [inst for inst in ir if isinstance(inst, BinaryOpInstruction)]
+    ops_seq = [inst.op for inst in bin_ops]
+    assert "+" in ops_seq
+    assert "-" in ops_seq
+    assert "*" in ops_seq
+    assert "/" in ops_seq
+
+    # Short-circuit jump targets must all exist in declared labels
+    labels = {inst.label for inst in ir if isinstance(inst, LabelInstruction)}
+    for inst in ir:
+        if isinstance(inst, (JumpInstruction, JumpIfFalseInstruction, JumpIfTrueInstruction)):
+            assert inst.target_label in labels
+
+
+
 

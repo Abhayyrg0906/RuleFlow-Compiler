@@ -180,5 +180,110 @@ def test_ui_architecture_pipeline_rendering_regression():
     assert "1 / 7" in arch_md_err
 
 
+def _get_source_text_area(at_instance):
+    """Locate the main RuleFlow DSL source editor text area reliably by label."""
+    for ta in at_instance.text_area:
+        if ta.label == "RuleFlow DSL Source Code":
+            return ta
+    raise AssertionError("Source code editor text_area not found.")
+
+
+def _find_arch_markdown(at_instance):
+    """Locate the Connected Compiler Architecture Pipeline markdown block."""
+    for m in at_instance.markdown:
+        if '<div class="rf-arch-wrapper">' in m.value:
+            return m.value
+    return None
+
+
+def test_ui_empty_and_comment_only_submission():
+    """Verify submitting empty or comment-only source results in clean ready state without crashing."""
+    at = AppTest.from_file(APP_FILE, default_timeout=10)
+    at.run()
+
+    # 1. Empty source submission
+    _get_source_text_area(at).set_value("")
+    at.button[0].click().run()
+    assert len(at.exception) == 0
+
+    res_empty = at.session_state["pipeline_results"]
+    assert res_empty["failed_stage"] is None
+    assert res_empty["execution_result"].status == "ready"
+    arch_empty = _find_arch_markdown(at)
+    assert "EMPTY" in arch_empty
+    assert "No code loaded" in arch_empty
+    assert "✓ READY" in arch_empty
+
+    # 2. Comment-only source submission
+    _get_source_text_area(at).set_value("// Comment only\n# Second comment")
+    at.button[0].click().run()
+    assert len(at.exception) == 0
+    res_comment = at.session_state["pipeline_results"]
+    assert res_comment["failed_stage"] is None
+    assert res_comment["execution_result"].status == "ready"
+
+
+def test_ui_lexical_error_and_repeated_recompilation():
+    """Verify Stage 1 LEX error handling (SKIPPED stages 02..07) and repeated compilation recovery."""
+    at = AppTest.from_file(APP_FILE, default_timeout=10)
+    at.run()
+
+    # 1. Invalid lexical input -> fails at Stage 0 (Lexer)
+    _get_source_text_area(at).set_value("RULE BadLex:\n    x = 10 @ 2\nEND")
+    at.button[0].click().run()
+    assert len(at.exception) == 0
+
+    res_lex = at.session_state["pipeline_results"]
+    assert res_lex["failed_stage"] == 0
+    assert res_lex["diagnostics"][0].code == "LEX001"
+    arch_lex = _find_arch_markdown(at)
+    assert "✕ FAIL" in arch_lex
+    assert "SKIPPED" in arch_lex
+    assert "BLOCKED" in arch_lex
+    assert "0 / 7" in arch_lex
+    assert "0%" in arch_lex
+
+    # 2. Fix code and recompile repeatedly -> recovers cleanly to 7/7 COMPLETED
+    _get_source_text_area(at).set_value("RULE GoodRule:\n    x = 10 + 2\nEND")
+    at.button[0].click().run()
+    assert len(at.exception) == 0
+
+    res_ok = at.session_state["pipeline_results"]
+    assert res_ok["failed_stage"] is None
+    assert res_ok["execution_result"].status == "success"
+    assert res_ok["execution_result"].outputs["x"] == 12
+    arch_ok = _find_arch_markdown(at)
+    assert "7 / 7" in arch_ok
+    assert "100%" in arch_ok
+    assert "COMPLETED" in arch_ok
+
+
+def test_ui_switching_examples_clears_stale_pipeline_results():
+    """Verify switching example programs clears stale compilation outputs until newly compiled."""
+    at = AppTest.from_file(APP_FILE, default_timeout=10)
+    at.run()
+
+    # Compile user_defined_functions.rf
+    at.sidebar.selectbox[0].select("user_defined_functions.rf").run()
+    at.button[0].click().run()
+    assert len(at.exception) == 0
+    assert at.session_state["pipeline_results"]["execution_result"].outputs["final_salary"] == 55000.0
+
+    # Switch to grade_evaluation.rf without clicking Run yet -> stale results must clear
+    at.sidebar.selectbox[0].select("grade_evaluation.rf").run()
+    assert at.session_state["pipeline_results"] is None
+    arch_idle = _find_arch_markdown(at)
+    assert "0 / 7" in arch_idle
+    assert "IDLE" in arch_idle
+
+    # Compile grade_evaluation.rf -> outputs match marks=82 -> grade="B"
+    at.button[0].click().run()
+    assert len(at.exception) == 0
+    res_grade = at.session_state["pipeline_results"]
+    assert res_grade["execution_result"].status == "success"
+    assert res_grade["execution_result"].outputs["grade"] == "B"
+
+
+
 
 

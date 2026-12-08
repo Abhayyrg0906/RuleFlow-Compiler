@@ -1205,4 +1205,111 @@ def test_execution_optimized_vs_unoptimized_equivalence_for_functions():
     assert res_opt.outputs["total"] == 60  # (5*2+10) + (10*3+10) = 20 + 40 = 60
 
 
+# -------------------------------------------------------------
+# Edge-Case Audit Additions
+# -------------------------------------------------------------
+
+def test_execution_nested_user_function_calls_as_arguments():
+    """Verify nested user-defined function calls passed directly as arguments execute accurately."""
+    code = """
+    FUNCTION AddOne(n: INTEGER) RETURNS INTEGER:
+        RETURN n + 1
+    END
+
+    FUNCTION Multiply(a: INTEGER, b: INTEGER) RETURNS INTEGER:
+        RETURN a * b
+    END
+
+    RULE NestedCallArgs:
+        out = Multiply(AddOne(4), AddOne(AddOne(8)))
+    END
+    """
+    for opt in (False, True):
+        res = run_pipeline(code, optimize=opt)
+        assert res.status == "success"
+        # AddOne(4) = 5, AddOne(AddOne(8)) = 10 -> 5 * 10 = 50
+        assert res.outputs["out"] == 50
+
+
+def test_execution_early_return_inside_if_in_function():
+    """Verify RETURN inside an IF branch inside a FUNCTION returns immediately without running later lines."""
+    code = """
+    FUNCTION ClampPositive(x: INTEGER) RETURNS INTEGER:
+        IF x < 0 THEN
+            RETURN 0
+        END
+        RETURN x * 2
+    END
+
+    RULE TestEarlyReturn:
+        neg_res = ClampPositive(-5)
+        pos_res = ClampPositive(7)
+    END
+    """
+    for opt in (False, True):
+        res = run_pipeline(code, optimize=opt)
+        assert res.status == "success"
+        assert res.outputs["neg_res"] == 0
+        assert res.outputs["pos_res"] == 14
+
+
+def test_execution_boolean_input_validation_and_widening():
+    """Verify BOOLEAN input validation rejects integers and DECIMAL widens integers cleanly."""
+    code = """
+    RULE TypeValidation:
+        IF active AND rate > 1.5 THEN
+            ok = 1
+        ELSE
+            ok = 0
+        END
+    END
+    """
+    # Passing integer 1 for BOOLEAN must fail cleanly
+    bad_res = run_pipeline(
+        code,
+        inputs={"active": 1, "rate": 2},
+        input_types={"active": "BOOLEAN", "rate": "DECIMAL"},
+    )
+    assert bad_res.status == "failed"
+    assert "Invalid input type for 'active'" in bad_res.error
+
+    # Passing bool True and integer 2 (widened to DECIMAL 2.0) succeeds
+    ok_res = run_pipeline(
+        code,
+        inputs={"active": True, "rate": 2},
+        input_types={"active": "BOOLEAN", "rate": "DECIMAL"},
+    )
+    assert ok_res.status == "success"
+    assert ok_res.outputs["ok"] == 1
+
+
+def test_execution_trace_completeness_and_return_without_call_frame():
+    """Verify execution trace steps match step count and stray ReturnInstruction fails safely."""
+    from ruleflow.ir.instructions import ReturnInstruction
+
+    code = """
+    FUNCTION Inc(x: INTEGER) RETURNS INTEGER:
+        RETURN x + 1
+    END
+    RULE TraceRule:
+        v = Inc(10)
+    END
+    """
+    res = run_pipeline(code)
+    assert res.status == "success"
+    assert res.outputs["v"] == 11
+    assert len(res.trace) == res.steps
+    assert any("RULE_START TraceRule" in line for line in res.trace)
+    assert any("CALL Inc(10)" in line for line in res.trace)
+    assert any("RETURN 11 from Inc" in line for line in res.trace)
+    assert any("RULE_END TraceRule" in line for line in res.trace)
+
+    # Orphaned RETURN instruction without active call stack
+    interp = TACInterpreter([ReturnInstruction(Constant(5))])
+    orphan_res = interp.execute()
+    assert orphan_res.status == "failed"
+    assert "without an active function call frame" in orphan_res.error
+
+
+
 

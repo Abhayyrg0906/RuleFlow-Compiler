@@ -457,3 +457,81 @@ def test_diagnostic_example_files_trigger_expected_diagnostics():
     with pytest.raises(SemanticError):
         ana5.analyze()
     assert len(ana5.diagnostics) >= 3
+
+
+# -------------------------------------------------------------
+# 9. DataFrame Serialization Regression Test
+# -------------------------------------------------------------
+
+def test_token_dataframe_pyarrow_serialization_regression():
+    """Verify that naive Token DataFrame serialization with mixed value types
+    triggers ArrowTypeError, and format_tokens_for_display resolves it while
+    preserving integer line/column types.
+    """
+    import pandas as pd
+    import pyarrow as pa
+    from ruleflow.diagnostics import format_tokens_for_display
+
+    code = """
+    RULE SampleRule:
+        IF score >= 80 THEN
+            status = "Approved"
+        END
+    END
+    """
+    tokens = Lexer(code).tokenize()
+    raw_dicts = [t.to_dict() for t in tokens]
+
+    # 1. Verify naive Token DataFrame triggers PyArrow ArrowTypeError due to mixed 'value' types
+    df_naive = pd.DataFrame(raw_dicts)
+    with pytest.raises(pa.ArrowTypeError) as exc_info:
+        pa.Table.from_pandas(df_naive)
+    err_msg = str(exc_info.value)
+    assert ("Expected bytes, got a 'int' object" in err_msg) or ("Conversion failed for column value" in err_msg)
+
+    # 2. Verify format_tokens_for_display produces PyArrow-serializable DataFrame
+    display_dicts = format_tokens_for_display(tokens)
+    df_fixed = pd.DataFrame(display_dicts)
+    table = pa.Table.from_pandas(df_fixed)
+
+    # 3. Verify only 'value' was string-converted; line and column remain numeric integers
+    assert str(table.schema.field("line").type) in ("int64", "int32")
+    assert str(table.schema.field("column").type) in ("int64", "int32")
+    assert "string" in str(table.schema.field("value").type)
+    assert "string" in str(table.schema.field("type").type)
+
+
+def test_syntax_highlighter_html_rendering():
+    """Verify that highlight_ruleflow_html produces rich HTML with line numbers and token spans."""
+    from ruleflow.diagnostics import highlight_ruleflow_html, get_line_numbered_code
+
+    code = (
+        "// Rule comment\n"
+        "RULE Bonus:\n"
+        "    IF score >= 90 AND active THEN\n"
+        "        val = ABS(-10) + 5.5\n"
+        '        msg = "Awarded"\n'
+        "    ELSE IF score >= 75 THEN\n"
+        '        msg = "Review"\n'
+        "    ELSE\n"
+        '        msg = "None"\n'
+        "    END\n"
+        "END"
+    )
+
+    # 1. Line numbered plain text
+    ln_code = get_line_numbered_code(code)
+    assert " 1 | // Rule comment" in ln_code
+    assert " 2 | RULE Bonus:" in ln_code
+
+    # 2. Syntax highlighted HTML
+    html_output = highlight_ruleflow_html(code)
+    assert '<span style="color: #64748b; font-style: italic;">// Rule comment</span>' in html_output
+    assert '<span style="color: #818cf8; font-weight: 700;">RULE</span>' in html_output
+    assert '<span style="color: #818cf8; font-weight: 700;">ELSE IF</span>' in html_output
+    assert '<span style="color: #38bdf8; font-weight: 600;">ABS</span>' in html_output
+    assert '<span style="color: #34d399;">&quot;Awarded&quot;</span>' in html_output or '<span style="color: #34d399;">"Awarded"</span>' in html_output
+    assert '<span style="color: #fb923c; font-weight: 500;">90</span>' in html_output
+    assert '<span style="color: #f472b6;">&gt;=</span>' in html_output
+
+

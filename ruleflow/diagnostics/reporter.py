@@ -134,5 +134,9 @@ class DiagnosticReporter:
     def __len__(self) -> int:
         return len(self._diagnostics)
 
+    def __bool__(self) -> bool:
+        """Reporter instances are always truthy even when collecting zero diagnostics so far."""
+        return True
+
     def __iter__(self):
         return iter(self._diagnostics)

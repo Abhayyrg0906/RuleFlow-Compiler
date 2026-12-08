@@ -226,7 +226,7 @@ class SemanticAnalyzer:
 
         # 1. Condition must be BOOLEAN
         condition_type = self.analyze_expression(node.condition)
-        if condition_type != DataType.BOOLEAN:
+        if condition_type != DataType.UNKNOWN and condition_type != DataType.BOOLEAN:
             raise SemanticError(
                 f"IF condition must evaluate to BOOLEAN, got {condition_type.value}",
                 line=node.condition.line,
@@ -245,7 +245,7 @@ class SemanticAnalyzer:
         elif_tables: List[SymbolTable] = []
         for elif_node in node.elif_branches:
             elif_cond_type = self.analyze_expression(elif_node.condition)
-            if elif_cond_type != DataType.BOOLEAN:
+            if elif_cond_type != DataType.UNKNOWN and elif_cond_type != DataType.BOOLEAN:
                 raise SemanticError(
                     f"ELSE IF condition must evaluate to BOOLEAN, got {elif_cond_type.value}",
                     line=elif_node.condition.line,
@@ -324,7 +324,7 @@ class SemanticAnalyzer:
 
         # 1. Condition must evaluate to BOOLEAN
         condition_type = self.analyze_expression(node.condition)
-        if condition_type != DataType.BOOLEAN:
+        if condition_type != DataType.UNKNOWN and condition_type != DataType.BOOLEAN:
             raise SemanticError(
                 f"WHILE condition must evaluate to BOOLEAN, got {condition_type.value}",
                 line=node.condition.line,
@@ -475,8 +475,8 @@ class SemanticAnalyzer:
         expr_type = self.analyze_expression(node.expression)
         expected_type = self.current_function.return_type
 
-        # Verify type compatibility (including widening)
-        if not expected_type.is_compatible_with(expr_type):
+        # Verify type compatibility (including widening), skipping if inner expression failed
+        if expr_type != DataType.UNKNOWN and not expected_type.is_compatible_with(expr_type):
             raise SemanticError(
                 f"Function '{self.current_function.name}' declared to return {expected_type.value}, but RETURN expression has incompatible type {expr_type.value}",
                 line=node.line,
@@ -541,7 +541,7 @@ class SemanticAnalyzer:
                     )
                 for idx, (p_name, expected_type) in enumerate(func_sym.parameters):
                     arg_type = self.analyze_expression(node.args[idx])
-                    if not expected_type.is_compatible_with(arg_type):
+                    if arg_type != DataType.UNKNOWN and not expected_type.is_compatible_with(arg_type):
                         raise SemanticError(
                             f"Function '{node.name}' parameter '{p_name}' expected {expected_type.value}, got {arg_type.value}",
                             line=node.line,
@@ -587,6 +587,8 @@ class SemanticAnalyzer:
                         column=node.column,
                     )
                 arg_type = self.analyze_expression(node.args[0])
+                if arg_type == DataType.UNKNOWN:
+                    return DataType.UNKNOWN
                 if not arg_type.is_numeric():
                     raise SemanticError(
                         f"Function 'ABS' requires a numeric argument, got {arg_type.value}",
@@ -605,6 +607,8 @@ class SemanticAnalyzer:
                     )
                 t1 = self.analyze_expression(node.args[0])
                 t2 = self.analyze_expression(node.args[1])
+                if t1 == DataType.UNKNOWN or t2 == DataType.UNKNOWN:
+                    return DataType.UNKNOWN
                 if not (t1.is_numeric() and t2.is_numeric()):
                     raise SemanticError(
                         f"Function 'MIN' requires numeric arguments, got {t1.value} and {t2.value}",
@@ -625,6 +629,8 @@ class SemanticAnalyzer:
                     )
                 t1 = self.analyze_expression(node.args[0])
                 t2 = self.analyze_expression(node.args[1])
+                if t1 == DataType.UNKNOWN or t2 == DataType.UNKNOWN:
+                    return DataType.UNKNOWN
                 if not (t1.is_numeric() and t2.is_numeric()):
                     raise SemanticError(
                         f"Function 'MAX' requires numeric arguments, got {t1.value} and {t2.value}",
@@ -644,6 +650,8 @@ class SemanticAnalyzer:
                         column=node.column,
                     )
                 arg_type = self.analyze_expression(node.args[0])
+                if arg_type == DataType.UNKNOWN:
+                    return DataType.UNKNOWN
                 if not arg_type.is_numeric():
                     raise SemanticError(
                         f"Function 'ROUND' requires a numeric argument, got {arg_type.value}",
@@ -661,6 +669,8 @@ class SemanticAnalyzer:
                         column=node.column,
                     )
                 arg_type = self.analyze_expression(node.args[0])
+                if arg_type == DataType.UNKNOWN:
+                    return DataType.UNKNOWN
                 if arg_type != DataType.STRING:
                     raise SemanticError(
                         f"Function 'LENGTH' requires a STRING argument, got {arg_type.value}",

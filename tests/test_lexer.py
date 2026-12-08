@@ -308,3 +308,90 @@ def test_function_and_return_keywords():
     assert tokens[11].value == "return_val"
 
 
+# -------------------------------------------------------------
+# Edge-Case Audit Additions
+# -------------------------------------------------------------
+
+def test_lexer_empty_whitespace_and_comment_only_inputs():
+    """Verify empty, whitespace-only, and comment-only sources emit only EOF with accurate positions."""
+    # Empty source
+    toks_empty = Lexer("").tokenize()
+    assert len(toks_empty) == 1
+    assert toks_empty[0] == Token(TokenType.EOF, "", line=1, column=1)
+
+    # Whitespace-only source
+    toks_ws = Lexer("   \t\r\n   ").tokenize()
+    assert len(toks_ws) == 1
+    assert toks_ws[0].type == TokenType.EOF
+    assert toks_ws[0].line == 2
+    assert toks_ws[0].column == 4
+
+    # Comment-only program (// and #)
+    toks_comments = Lexer("// header comment\n# second line comment\n").tokenize()
+    assert len(toks_comments) == 1
+    assert toks_comments[0].type == TokenType.EOF
+    assert toks_comments[0].line == 3
+
+
+def test_lexer_string_escape_and_unterminated_edge_cases():
+    """Verify escape sequences, unterminated single-quoted strings, newline interruption, and EOF escapes."""
+    # All supported escape sequences
+    toks = Lexer(r'"tab:\t cr:\r bs:\\ sq:\' dq:\""').tokenize()
+    assert toks[0].type == TokenType.STRING
+    assert toks[0].value == "tab:\t cr:\r bs:\\ sq:' dq:\""
+
+    # Unrecognized escape preserves escaped character cleanly
+    toks_unknown = Lexer(r'"test\q"').tokenize()
+    assert toks_unknown[0].value == "testq"
+
+    # Unterminated single-quoted string
+    with pytest.raises(LexerError) as exc_sq:
+        Lexer("msg = 'unclosed").tokenize()
+    assert "Unterminated string literal" in exc_sq.value.message
+
+    # String interrupted by newline before closing quote
+    with pytest.raises(LexerError) as exc_nl:
+        Lexer('msg = "line1\nline2"').tokenize()
+    assert "Unterminated string literal" in exc_nl.value.message
+
+    # Unterminated escape at EOF
+    with pytest.raises(LexerError) as exc_esc:
+        Lexer('msg = "abc\\').tokenize()
+    assert "Unterminated escape sequence" in exc_esc.value.message
+
+
+def test_lexer_very_long_identifier_and_string_literal():
+    """Verify lexer handles very long identifiers and string literals without truncation or error."""
+    long_id = "var_" + ("x" * 500)
+    long_str = "S" * 2000
+    code = f'{long_id} = "{long_str}"'
+    tokens = Lexer(code).tokenize()
+
+    assert tokens[0].type == TokenType.IDENTIFIER
+    assert tokens[0].value == long_id
+    assert len(tokens[0].value) == 504
+    assert tokens[2].type == TokenType.STRING
+    assert tokens[2].value == long_str
+    assert len(tokens[2].value) == 2000
+
+
+def test_lexer_malformed_numbers_and_invalid_symbols():
+    """Verify malformed numeric literals (leading dot, double dots) and invalid characters raise LexerError."""
+    # Leading dot
+    with pytest.raises(LexerError) as exc_dot:
+        Lexer("x = .5").tokenize()
+    assert "Invalid character '.'" in exc_dot.value.message
+
+    # Multiple decimal points in one literal (1.2.3 -> fails at second '.')
+    with pytest.raises(LexerError) as exc_multi_dot:
+        Lexer("x = 1.2.3").tokenize()
+    assert "Invalid character '.'" in exc_multi_dot.value.message
+
+    # Multiple invalid symbols
+    for sym in ("$", "~", "&", "|", ";"):
+        with pytest.raises(LexerError) as exc_sym:
+            Lexer(f"x = 1 {sym} 2").tokenize()
+        assert exc_sym.value.char == sym
+
+
+

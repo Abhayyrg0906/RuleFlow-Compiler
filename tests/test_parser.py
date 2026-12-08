@@ -993,4 +993,100 @@ def test_function_ast_nodes_methods():
     assert repr(func).startswith("FunctionDeclarationNode")
 
 
+# -------------------------------------------------------------
+# 8. Edge-Case Audit Additions
+# -------------------------------------------------------------
+
+def test_parse_unexpected_keywords_and_stray_end():
+    """Verify stray END, ELSE, and THEN tokens raise descriptive ParserError."""
+    # Stray END after closed rule
+    code_stray_end = """
+    RULE R:
+        x = 1
+    END
+    END
+    """
+    with pytest.raises(ParserError) as exc_end:
+        parse_code(code_stray_end)
+    assert "Unexpected token 'END'" in exc_end.value.message
+
+    # Standalone ELSE outside IF
+    with pytest.raises(ParserError) as exc_else:
+        parse_code("RULE R: ELSE x = 1 END")
+    assert "Unexpected token 'ELSE'" in exc_else.value.message
+
+    # Standalone THEN outside IF
+    with pytest.raises(ParserError) as exc_then:
+        parse_code("RULE R: THEN END")
+    assert "Unexpected token 'THEN'" in exc_then.value.message
+
+
+def test_parse_parentheses_and_operator_sequence_errors():
+    """Verify empty parentheses, extra closing parens, and invalid operator sequences fail cleanly."""
+    # Empty parentheses
+    with pytest.raises(ParserError):
+        parse_code("RULE R: x = () END")
+
+    # Extra closing parenthesis
+    with pytest.raises(ParserError) as exc_rparen:
+        parse_code("RULE R:\n x = (1 + 2))\nEND")
+    assert "Unexpected token ')'" in exc_rparen.value.message
+
+    # Trailing binary operator at end of expression
+    with pytest.raises(ParserError):
+        parse_code("RULE R:\n x = 5 +\nEND")
+
+    # Double comparison / chained invalid operator sequence
+    with pytest.raises(ParserError):
+        parse_code("RULE R:\n x = 5 == == 5\nEND")
+
+    # Adjacent logical operators
+    with pytest.raises(ParserError):
+        parse_code("RULE R:\n x = a AND OR b\nEND")
+
+
+def test_parse_incomplete_conditionals_and_empty_branches():
+    """Verify incomplete IF conditions fail cleanly and empty IF/ELSE IF/ELSE blocks are supported."""
+    # Incomplete IF condition
+    with pytest.raises(ParserError):
+        parse_code("RULE R:\n IF THEN x = 1 END\nEND")
+
+    # Incomplete conditional expression
+    with pytest.raises(ParserError):
+        parse_code("RULE R:\n IF x > THEN y = 1 END\nEND")
+
+    # Empty IF / ELSE IF / ELSE blocks
+    code_empty_blocks = """
+    RULE EmptyBranches:
+        IF x > 10 THEN
+        ELSE IF x > 5 THEN
+        ELSE
+        END
+    END
+    """
+    ast = parse_code(code_empty_blocks)
+    if_node = ast.statements[0].body[0]
+    assert isinstance(if_node, IfStatementNode)
+    assert if_node.then_branch == []
+    assert len(if_node.elif_branches) == 1
+    assert if_node.elif_branches[0].body == []
+    assert if_node.else_branch == []
+
+
+def test_parse_malformed_function_declarations_and_calls():
+    """Verify malformed function parameter lists and call argument lists raise ParserError."""
+    malformed_cases = [
+        "FUNCTION Bad(a: INTEGER,) RETURNS INTEGER: RETURN a END",
+        "FUNCTION Bad(: INTEGER) RETURNS INTEGER: RETURN 1 END",
+        "FUNCTION Bad a: INTEGER RETURNS INTEGER: RETURN a END",
+        "RULE R:\n x = Foo(1, )\nEND",
+        "RULE R:\n x = Foo(, 1)\nEND",
+        "RULE R:\n x = Foo(1 2)\nEND",
+    ]
+    for code in malformed_cases:
+        with pytest.raises(ParserError):
+            parse_code(code)
+
+
+
 

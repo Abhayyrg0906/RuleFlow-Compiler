@@ -453,7 +453,7 @@ class Optimizer:
                     self.transformations.append(
                         f"Removed unused temporary computation: {inst}"
                     )
-                    if self.reporter:
+                    if self.reporter is not None:
                         self.reporter.warning(
                             code=DiagnosticCode.OPT_DEAD_CODE,
                             message=f"Dead code eliminated: unused temporary '{target}' in '{inst}'",

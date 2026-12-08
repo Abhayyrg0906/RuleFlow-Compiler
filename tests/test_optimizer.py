@@ -410,4 +410,67 @@ def test_optimizer_constant_folding_inside_function():
     assert getattr(ret.value, "value", ret.value) == 50
 
 
+# -------------------------------------------------------------
+# Edge-Case Audit Additions
+# -------------------------------------------------------------
+
+def test_optimizer_negative_and_decimal_constant_folding():
+    """Verify constant folding handles negative numbers and decimal arithmetic accurately."""
+    code = """
+    RULE NegDecFold:
+        a = -10 + 5
+        b = -20 * -3
+        c = -15 - 5
+        d = 10.0 / 4.0
+        e = 1.5 * 2.0
+    END
+    """
+    _, opt_ir, opt = get_optimized_ir(code)
+    assigns = {
+        inst.target: inst.source.value
+        for inst in opt_ir
+        if isinstance(inst, AssignInstruction) and isinstance(inst.source, Constant)
+    }
+    assert assigns["a"] == -5
+    assert assigns["b"] == 60
+    assert assigns["c"] == -20
+    assert assigns["d"] == 2.5
+    assert assigns["e"] == 3.0
+    assert len(opt.get_log()) > 0
+
+
+def test_optimizer_modulo_by_zero_and_float_zero_preserved():
+    """Verify modulo by integer/float zero does not crash and unsafe temporary is preserved."""
+    raw_ir = [
+        AssignInstruction("x", Constant(10)),
+        BinaryOpInstruction("t1", "%", "x", Constant(0)),
+        BinaryOpInstruction("t2", "/", "x", Constant(0.0)),
+    ]
+    opt = Optimizer(raw_ir)
+    opt_ir = opt.optimize()
+
+    bin_ops = [inst for inst in opt_ir if isinstance(inst, BinaryOpInstruction)]
+    assert len(bin_ops) == 2
+    assert {b.target for b in bin_ops} == {"t1", "t2"}
+
+
+def test_optimizer_reports_dead_code_diagnostics():
+    """Verify Optimizer logs transformations and emits OPT_DEAD_CODE warnings to DiagnosticReporter."""
+    from ruleflow.diagnostics import DiagnosticReporter, DiagnosticCode
+
+    raw_ir = [
+        BinaryOpInstruction("t1", "+", Constant(3), Constant(4)),
+        AssignInstruction("keep", Constant(99)),
+    ]
+    reporter = DiagnosticReporter()
+    opt = Optimizer(raw_ir, reporter=reporter)
+    opt.optimize()
+
+    warnings = reporter.get_warnings()
+    assert len(warnings) == 1
+    assert warnings[0].code == DiagnosticCode.OPT_DEAD_CODE
+    assert any("Removed unused temporary" in entry for entry in opt.get_log())
+
+
+
 

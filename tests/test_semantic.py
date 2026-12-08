@@ -885,4 +885,89 @@ def test_semantic_function_symbol_class():
     assert repr(sym).startswith("FunctionSymbol")
 
 
+# -------------------------------------------------------------
+# 12. Edge-Case Audit Additions
+# -------------------------------------------------------------
+
+def test_semantic_invalid_unary_and_relational_operand_types():
+    """Verify invalid unary (+/-/NOT), relational (<, <=, >, >=), and boolean equality checks."""
+    # Unary minus on STRING
+    with pytest.raises(SemanticError) as exc_uminus:
+        parse_and_analyze('RULE R:\n x = -"abc"\nEND')
+    assert "Unary operator '-' requires numeric operand, got STRING" in exc_uminus.value.message
+
+    # NOT on INTEGER
+    with pytest.raises(SemanticError) as exc_not:
+        parse_and_analyze("RULE R:\n x = NOT 42\nEND")
+    assert "Operator NOT requires a BOOLEAN operand, got INTEGER" in exc_not.value.message
+
+    # Relational < on STRINGs
+    with pytest.raises(SemanticError) as exc_rel_str:
+        parse_and_analyze('RULE R:\n x = "a" < "b"\nEND')
+    assert "Relational operator '<' requires numeric operands" in exc_rel_str.value.message
+
+    # Equality mismatch BOOLEAN vs INTEGER
+    with pytest.raises(SemanticError) as exc_eq_bool:
+        parse_and_analyze("RULE R:\n b = (1 == 1) == 1\nEND")
+    assert "Type mismatch: cannot compare BOOLEAN with INTEGER" in exc_eq_bool.value.message
+
+
+def test_semantic_return_outside_function_rejected():
+    """Verify RETURN statement outside any FUNCTION declaration raises SemanticError."""
+    code = """
+    RULE BadReturn:
+        x = 10
+        RETURN x
+    END
+    """
+    with pytest.raises(SemanticError) as exc_info:
+        parse_and_analyze(code)
+    assert "RETURN statement outside of function declaration" in exc_info.value.message
+
+
+def test_semantic_outer_incompatible_reassignment_in_if_branch():
+    """Verify reassigning outer typed variable with incompatible type inside ELSE IF/ELSE fails."""
+    code = """
+    RULE OuterMismatch:
+        status = "Pending"
+        IF score >= 80 THEN
+            status = "Approved"
+        ELSE
+            status = 404
+        END
+    END
+    """
+    with pytest.raises(SemanticError) as exc_info:
+        parse_and_analyze(code, input_types={"score": "INTEGER"})
+    assert "Cannot assign INTEGER to STRING variable 'status'" in exc_info.value.message
+
+
+def test_semantic_recovery_suppresses_cascading_unknown_errors():
+    """Regression: recovery=True must not emit secondary UNKNOWN errors for undefined args/conditions."""
+    code_fn = """
+    FUNCTION DoubleVal(x: INTEGER) RETURNS INTEGER:
+        RETURN x * 2
+    END
+    RULE TestFn:
+        a = DoubleVal(missing_x)
+        b = ABS(missing_y)
+        IF missing_cond THEN
+            c = 1
+        END
+    END
+    """
+    tokens = Lexer(code_fn).tokenize()
+    ast = Parser(tokens).parse()
+    analyzer = SemanticAnalyzer(ast=ast, source_code=code_fn, recovery=True)
+
+    with pytest.raises(SemanticError):
+        analyzer.analyze()
+
+    # Should only report the 3 root SEM_UNDEFINED_VARIABLE errors, zero bogus UNKNOWN type errors
+    messages = [d.message for d in analyzer.diagnostics]
+    assert len(analyzer.diagnostics) == 3
+    assert all("UNKNOWN" not in m for m in messages)
+
+
+
 
