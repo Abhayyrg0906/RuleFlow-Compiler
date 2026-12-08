@@ -22,6 +22,11 @@ from ruleflow.diagnostics import (
     DiagnosticFormatter,
     DiagnosticReporter,
     DiagnosticSeverity,
+    TOKEN_CATEGORIES,
+    build_token_records,
+    filter_token_records,
+    flatten_ast_tree,
+    format_source_location_snippet,
     format_tokens_for_display,
     highlight_ruleflow_html,
 )
@@ -1909,6 +1914,138 @@ a:focus-visible {{
     margin-bottom: 0.35rem;
 }}
 
+/* 11.7 MultiSelect, Interactive Token Inspector & AST Explorer */
+[data-testid="stMultiSelect"] label,
+[data-testid="stMultiSelect"] label p {{
+    color: var(--text-secondary) !important;
+    font-size: 0.78rem !important;
+    font-weight: 600 !important;
+}}
+
+[data-testid="stMultiSelect"] > div > div {{
+    background-color: var(--bg-panel) !important;
+    border-color: var(--border-color) !important;
+    border-radius: var(--radius-md) !important;
+    color: var(--text-primary) !important;
+}}
+
+[data-testid="stMultiSelect"] [data-baseweb="tag"] {{
+    background-color: var(--accent-primary-soft) !important;
+    border: 1px solid var(--accent-primary-border) !important;
+    color: var(--accent-primary-text) !important;
+}}
+
+[data-testid="stMultiSelect"] [data-baseweb="tag"] span {{
+    color: var(--accent-primary-text) !important;
+}}
+
+[data-testid="stMultiSelect"] svg {{
+    fill: var(--text-secondary) !important;
+}}
+
+.rf-sub-detail-card {{
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 0.7rem 0.85rem;
+    margin: 0.45rem 0;
+}}
+
+.rf-detail-kv-grid {{
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+    gap: 0.45rem;
+    margin-bottom: 0.4rem;
+}}
+
+.rf-detail-kv {{
+    background: var(--bg-panel);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 0.38rem 0.55rem;
+}}
+
+.rf-detail-k {{
+    font-size: 0.62rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+}}
+
+.rf-detail-v {{
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    word-break: break-word;
+}}
+
+.rf-ast-tree-box {{
+    background: var(--bg-editor);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 0.5rem 0.6rem;
+    max-height: 360px;
+    overflow-y: auto;
+    font-family: var(--font-mono);
+}}
+
+.rf-ast-row {{
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.38rem;
+    padding: 0.28rem 0.45rem;
+    border-radius: 5px;
+    font-size: 0.77rem;
+    color: var(--text-primary);
+    border-left: 2px solid transparent;
+}}
+
+.rf-ast-row.is-selected {{
+    background: var(--accent-primary-soft);
+    border-left-color: var(--accent-primary);
+}}
+
+.rf-ast-toggle-icon {{
+    color: var(--accent-secondary);
+    font-weight: 700;
+    width: 14px;
+    display: inline-block;
+    text-align: center;
+}}
+
+.rf-ast-type-pill {{
+    font-weight: 700;
+    color: var(--accent-primary-text);
+    background: var(--accent-primary-soft);
+    border: 1px solid var(--accent-primary-border);
+    padding: 0.04rem 0.36rem;
+    border-radius: 4px;
+    font-size: 0.72rem;
+}}
+
+.rf-ast-role-pill {{
+    color: var(--text-secondary);
+    font-size: 0.68rem;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    padding: 0.02rem 0.32rem;
+    border-radius: 4px;
+}}
+
+.rf-ast-val {{
+    color: var(--text-primary);
+    font-size: 0.75rem;
+}}
+
+.rf-ast-loc {{
+    color: var(--text-muted);
+    font-size: 0.68rem;
+    margin-left: auto;
+}}
+
 /* 12. Responsive Breakpoints */
 @media (max-width: 1180px) {{
     .rf-kpi-grid,
@@ -3412,6 +3549,421 @@ def render_stage_header(stage_idx: int, badge_text: str = "PASS", is_error: bool
     )
 
 
+def _clear_token_filters_cb(key_prefix: str) -> None:
+    """Reset token inspector search query and category filters."""
+    st.session_state[f"{key_prefix}_search"] = ""
+    st.session_state[f"{key_prefix}_cats"] = list(TOKEN_CATEGORIES)
+
+
+def _render_interactive_token_inspector(
+    tokens: Optional[List[Any]],
+    source_text: str,
+    diagnostics: List[Any],
+    is_failed: bool,
+    err_msg: Optional[str],
+    key_prefix: str,
+    table_height: int = 230,
+) -> None:
+    """Render searchable, filterable Lexer Token Inspector with source-location details."""
+    lex_diags = [
+        d for d in (diagnostics or []) if str(getattr(d, "code", "")).startswith("LEX")
+    ]
+    if is_failed or lex_diags:
+        render_html('<div class="rf-io-header">Lexical Errors Detected</div>')
+        if lex_diags:
+            for d in lex_diags:
+                line_s = f"Line {d.line}" if d.line is not None else "Line ?"
+                col_s = f"Col {d.column}" if d.column is not None else "Col ?"
+                sug_s = html.escape(str(d.suggestion)) if d.suggestion else ""
+                render_html(
+                    f"""
+                    <div class="rf-diag-card">
+                        <div class="rf-diag-header">
+                            <span class="rf-diag-code">[{html.escape(str(d.code))}]</span>
+                            <span class="rf-diag-loc">Lexical Error • {html.escape(line_s)}, {html.escape(col_s)}</span>
+                        </div>
+                        <div class="rf-diag-msg">{html.escape(str(d.message))}</div>
+                        {"<div class='rf-diag-suggestion'>💡 <b>Suggestion:</b> " + sug_s + "</div>" if sug_s else ""}
+                    </div>
+                    """
+                )
+        else:
+            st.error(err_msg or "Lexical analysis halted with an error.")
+
+    if tokens is None:
+        if not is_failed:
+            render_empty_stage(
+                "🔤",
+                "No Token Output Available",
+                "Click Run Compiler Pipeline, Compile Only, or Start Step-by-Step to inspect emitted tokens.",
+            )
+        return
+
+    all_records = build_token_records(tokens)
+    total_count = len(all_records)
+    non_eof_count = sum(1 for r in all_records if r["type"] != "EOF")
+
+    if f"{key_prefix}_search" not in st.session_state:
+        st.session_state[f"{key_prefix}_search"] = ""
+    if f"{key_prefix}_cats" not in st.session_state:
+        st.session_state[f"{key_prefix}_cats"] = list(TOKEN_CATEGORIES)
+
+    f_col1, f_col2, f_col3 = st.columns([3.2, 5.2, 1.6])
+    with f_col1:
+        search_q = st.text_input(
+            "Search Tokens",
+            key=f"{key_prefix}_search",
+            placeholder="Search type, lexeme, line...",
+        )
+    with f_col2:
+        selected_cats = st.multiselect(
+            "Filter Token Categories",
+            options=TOKEN_CATEGORIES,
+            key=f"{key_prefix}_cats",
+        )
+    with f_col3:
+        render_html("<div style='height: 1.65rem;'></div>")
+        st.button(
+            "🧹 Clear Filters",
+            key=f"{key_prefix}_clear",
+            type="secondary",
+            width="stretch",
+            on_click=_clear_token_filters_cb,
+            args=(key_prefix,),
+            help="Reset token search query and re-select all token categories.",
+        )
+
+    filtered_records = filter_token_records(all_records, search_q, selected_cats)
+    filtered_count = len(filtered_records)
+
+    st.caption(
+        f"Showing **{filtered_count}** of **{total_count}** total token(s) "
+        f"({non_eof_count} lexical token(s) + {total_count - non_eof_count} EOF)"
+    )
+
+    if non_eof_count == 0:
+        render_empty_stage(
+            "🔤",
+            "Empty Token Stream",
+            "No non-EOF lexical tokens were emitted (source code is empty or contains only comments/whitespace).",
+        )
+        return
+
+    if not filtered_records:
+        render_empty_stage(
+            "🔍",
+            "No Matching Tokens",
+            "No tokens match your active search query or category filter. Click <b>Clear Filters</b> to restore all tokens.",
+        )
+        return
+
+    table_rows = [
+        {
+            "#": r["index"],
+            "Token Type": r["type"],
+            "Category": r["category"],
+            "Lexeme": r["lexeme"] if r["lexeme"] != "" else "<EOF>",
+            "Line": r["line"],
+            "Column": r["column"],
+        }
+        for r in filtered_records
+    ]
+    st.dataframe(table_rows, width="stretch", height=table_height)
+
+    # Token Detail Panel + Source Location Highlighter
+    st.markdown("**Inspect Selected Token:**")
+    sel_options = list(range(len(filtered_records)))
+    sel_pos = st.selectbox(
+        "Select Token for Inspection",
+        options=sel_options,
+        key=f"{key_prefix}_sel",
+        format_func=lambda idx: (
+            f"#{filtered_records[idx]['index']} [{filtered_records[idx]['type']}] "
+            f"{repr(filtered_records[idx]['lexeme'] or '<EOF>')} "
+            f"(Line {filtered_records[idx]['line']}, Col {filtered_records[idx]['column']})"
+        ),
+        label_visibility="collapsed",
+    )
+    tok = filtered_records[sel_pos]
+    lex_display = html.escape(tok["lexeme"]) if tok["lexeme"] != "" else "&lt;EOF&gt;"
+    render_html(
+        f"""
+        <div class="rf-sub-detail-card">
+            <div class="rf-detail-kv-grid">
+                <div class="rf-detail-kv"><div class="rf-detail-k">Stream Index</div><div class="rf-detail-v">#{tok['index']}</div></div>
+                <div class="rf-detail-kv"><div class="rf-detail-k">Token Type</div><div class="rf-detail-v">{html.escape(tok['type'])}</div></div>
+                <div class="rf-detail-kv"><div class="rf-detail-k">Category</div><div class="rf-detail-v">{html.escape(tok['category'])}</div></div>
+                <div class="rf-detail-kv"><div class="rf-detail-k">Lexeme</div><div class="rf-detail-v">{lex_display}</div></div>
+                <div class="rf-detail-kv"><div class="rf-detail-k">Source Location</div><div class="rf-detail-v">Line {tok['line']}, Col {tok['column']}</div></div>
+            </div>
+        </div>
+        """
+    )
+    span_len = max(1, len(tok["lexeme"])) if tok["type"] != "EOF" else 1
+    snippet = format_source_location_snippet(source_text, tok["line"], tok["column"], span_len=span_len)
+    st.caption(f"Source Context at Line {tok['line']}, Column {tok['column']}:")
+    st.code(snippet, language="text")
+
+
+def _ast_expand_all_cb(key_prefix: str, branch_ids: List[str]) -> None:
+    st.session_state[f"{key_prefix}_expanded"] = set(branch_ids)
+
+
+def _ast_collapse_all_cb(key_prefix: str) -> None:
+    st.session_state[f"{key_prefix}_expanded"] = {"root"}
+
+
+def _ast_toggle_node_cb(key_prefix: str, node_id: str) -> None:
+    cur = set(st.session_state.get(f"{key_prefix}_expanded", {"root"}))
+    if node_id in cur:
+        cur.discard(node_id)
+    else:
+        cur.add(node_id)
+    st.session_state[f"{key_prefix}_expanded"] = cur
+
+
+def _ast_jump_node_cb(key_prefix: str, target_id: str, ancestor_ids: List[str]) -> None:
+    cur = set(st.session_state.get(f"{key_prefix}_expanded", {"root"}))
+    cur.update(ancestor_ids)
+    st.session_state[f"{key_prefix}_expanded"] = cur
+    st.session_state[f"{key_prefix}_selected"] = target_id
+
+
+def _render_interactive_ast_explorer(
+    ast_root: Any,
+    source_text: str,
+    diagnostics: List[Any],
+    is_failed: bool,
+    err_msg: Optional[str],
+    key_prefix: str,
+) -> None:
+    """Render expandable hierarchical AST explorer with parent/child inspection and fallback text tree."""
+    syn_diags = [
+        d for d in (diagnostics or []) if str(getattr(d, "code", "")).startswith("SYN")
+    ]
+    if is_failed or syn_diags:
+        render_html('<div class="rf-io-header">Syntax Errors Detected</div>')
+        if syn_diags:
+            for d in syn_diags:
+                line_s = f"Line {d.line}" if d.line is not None else "Line ?"
+                col_s = f"Col {d.column}" if d.column is not None else "Col ?"
+                sug_s = html.escape(str(d.suggestion)) if d.suggestion else ""
+                render_html(
+                    f"""
+                    <div class="rf-diag-card">
+                        <div class="rf-diag-header">
+                            <span class="rf-diag-code">[{html.escape(str(d.code))}]</span>
+                            <span class="rf-diag-loc">Syntax Error • {html.escape(line_s)}, {html.escape(col_s)}</span>
+                        </div>
+                        <div class="rf-diag-msg">{html.escape(str(d.message))}</div>
+                        {"<div class='rf-diag-suggestion'>💡 <b>Suggestion:</b> " + sug_s + "</div>" if sug_s else ""}
+                    </div>
+                    """
+                )
+        else:
+            st.error(err_msg or "Syntax parsing halted with an error.")
+
+    if ast_root is None:
+        if not is_failed:
+            render_empty_stage(
+                "🌳",
+                "Abstract Syntax Tree Not Available",
+                "Run or step through Stage 02 (Syntax Analysis) to inspect the hierarchical AST.",
+            )
+        else:
+            render_empty_stage(
+                "🌳",
+                "AST Not Built Due to Syntax Errors",
+                "Resolve the syntax diagnostics listed above and recompile to explore the AST.",
+            )
+        return
+
+    entries, was_truncated = flatten_ast_tree(ast_root)
+    if not entries:
+        render_empty_stage("🌳", "Empty AST", "Parser returned an empty AST node.")
+        return
+
+    by_id = {e["node_id"]: e for e in entries}
+    branch_ids = [e["node_id"] for e in entries if e["children_ids"]]
+    ast_sig = id(ast_root)
+
+    if st.session_state.get(f"{key_prefix}_sig") != ast_sig:
+        st.session_state[f"{key_prefix}_sig"] = ast_sig
+        st.session_state[f"{key_prefix}_expanded"] = {
+            e["node_id"] for e in entries if e["depth"] <= 1 and e["children_ids"]
+        }
+        st.session_state[f"{key_prefix}_selected"] = entries[0]["node_id"]
+
+    if st.session_state.get(f"{key_prefix}_selected") not in by_id:
+        st.session_state[f"{key_prefix}_selected"] = entries[0]["node_id"]
+
+    expanded_set = set(st.session_state.get(f"{key_prefix}_expanded", {"root"}))
+    selected_id = st.session_state[f"{key_prefix}_selected"]
+    cur_entry = by_id[selected_id]
+
+    if was_truncated:
+        st.warning("AST display was safely bounded (max depth/node limit reached) to keep the UI responsive.")
+
+    # Hierarchy Toolbar: Expand All / Collapse All / Toggle Selected Branch
+    tb_col1, tb_col2, tb_col3, tb_col4 = st.columns([1.8, 1.9, 2.3, 4.0])
+    with tb_col1:
+        st.button(
+            "➕ Expand All",
+            key=f"{key_prefix}_exp_all",
+            type="secondary",
+            width="stretch",
+            on_click=_ast_expand_all_cb,
+            args=(key_prefix, branch_ids),
+        )
+    with tb_col2:
+        st.button(
+            "➖ Collapse Root",
+            key=f"{key_prefix}_col_all",
+            type="secondary",
+            width="stretch",
+            on_click=_ast_collapse_all_cb,
+            args=(key_prefix,),
+        )
+    with tb_col3:
+        has_children = bool(cur_entry["children_ids"])
+        toggle_lbl = (
+            "▾ Collapse Branch" if selected_id in expanded_set else "▸ Expand Branch"
+        ) if has_children else "• Leaf Node"
+        st.button(
+            toggle_lbl,
+            key=f"{key_prefix}_tog_sel",
+            type="secondary",
+            disabled=(not has_children),
+            width="stretch",
+            on_click=_ast_toggle_node_cb,
+            args=(key_prefix, selected_id),
+        )
+    with tb_col4:
+        selected_id = st.selectbox(
+            "Select AST Node",
+            options=[e["node_id"] for e in entries],
+            key=f"{key_prefix}_selected",
+            format_func=lambda nid: (
+                f"{'  ' * min(by_id[nid]['depth'], 8)}[{by_id[nid]['node_type']}] "
+                f"{by_id[nid]['value']} (L{by_id[nid]['line'] or '?'}:C{by_id[nid]['column'] or '?'})"
+            ),
+            label_visibility="collapsed",
+        )
+
+    cur_entry = by_id[selected_id]
+
+    def _is_visible(entry_item: Dict[str, Any]) -> bool:
+        pid = entry_item["parent_id"]
+        while pid is not None:
+            if pid not in expanded_set:
+                return False
+            parent_obj = by_id.get(pid)
+            pid = parent_obj["parent_id"] if parent_obj else None
+        return True
+
+    visible_entries = [e for e in entries if _is_visible(e)]
+    st.caption(
+        f"Displaying **{len(visible_entries)}** of **{len(entries)}** AST node(s) • "
+        f"Selected: `{cur_entry['node_type']}` (Depth {cur_entry['depth']})"
+    )
+
+    tree_col, detail_col = st.columns([5.3, 4.7])
+    with tree_col:
+        render_html('<div class="rf-io-header">Hierarchical AST Tree</div>')
+        tree_rows_html: List[str] = ['<div class="rf-ast-tree-box">']
+        for e in visible_entries:
+            indent_px = min(e["depth"], 10) * 16
+            sel_cls = " is-selected" if e["node_id"] == selected_id else ""
+            if e["children_ids"]:
+                glyph = "▾" if e["node_id"] in expanded_set else "▸"
+            else:
+                glyph = "•"
+            loc_lbl = f"L{e['line']}:C{e['column']}" if e["line"] is not None else "—"
+            val_html = html.escape(e["value"]) if e["value"] else ""
+            tree_rows_html.append(
+                f'<div class="rf-ast-row{sel_cls}" style="padding-left: {indent_px + 6}px;">'
+                f'<span class="rf-ast-toggle-icon">{glyph}</span>'
+                f'<span class="rf-ast-role-pill">{html.escape(e["role"])}</span>'
+                f'<span class="rf-ast-type-pill">{html.escape(e["node_type"])}</span>'
+                f'<span class="rf-ast-val">{val_html}</span>'
+                f'<span class="rf-ast-loc">{html.escape(loc_lbl)}</span>'
+                f'</div>'
+            )
+        tree_rows_html.append("</div>")
+        render_html("".join(tree_rows_html))
+
+    with detail_col:
+        render_html('<div class="rf-io-header">Selected AST Node Details</div>')
+        parent_entry = by_id.get(cur_entry["parent_id"]) if cur_entry["parent_id"] else None
+        parent_str = (
+            f"{parent_entry['node_type']} ({parent_entry['value']})"
+            if parent_entry
+            else "Root Node (None)"
+        )
+        loc_str = (
+            f"Line {cur_entry['line']}, Col {cur_entry['column']}"
+            if cur_entry["line"] is not None
+            else "Unavailable"
+        )
+        children_cnt = len(cur_entry["children_summary"])
+        render_html(
+            f"""
+            <div class="rf-sub-detail-card">
+                <div class="rf-detail-kv-grid">
+                    <div class="rf-detail-kv"><div class="rf-detail-k">Node Type</div><div class="rf-detail-v">{html.escape(cur_entry['node_type'])}</div></div>
+                    <div class="rf-detail-kv"><div class="rf-detail-k">Value / Summary</div><div class="rf-detail-v">{html.escape(cur_entry['value'] or '—')}</div></div>
+                    <div class="rf-detail-kv"><div class="rf-detail-k">Edge Role</div><div class="rf-detail-v">{html.escape(cur_entry['role'])}</div></div>
+                    <div class="rf-detail-kv"><div class="rf-detail-k">Source Location</div><div class="rf-detail-v">{html.escape(loc_str)}</div></div>
+                    <div class="rf-detail-kv"><div class="rf-detail-k">Parent Node</div><div class="rf-detail-v">{html.escape(parent_str)}</div></div>
+                    <div class="rf-detail-kv"><div class="rf-detail-k">Direct Children</div><div class="rf-detail-v">{children_cnt}</div></div>
+                </div>
+            </div>
+            """
+        )
+
+        # Parent / Child Interactive Drill-Down Navigation
+        def _ancestors_for(nid: str) -> List[str]:
+            anc: List[str] = []
+            cur_p = by_id[nid]["parent_id"]
+            while cur_p is not None and cur_p in by_id:
+                anc.append(cur_p)
+                cur_p = by_id[cur_p]["parent_id"]
+            return anc
+
+        if parent_entry is not None:
+            st.button(
+                f"↑ Parent: {parent_entry['node_type']}",
+                key=f"{key_prefix}_up_{selected_id}",
+                type="secondary",
+                on_click=_ast_jump_node_cb,
+                args=(key_prefix, parent_entry["node_id"], _ancestors_for(parent_entry["node_id"])),
+            )
+
+        if cur_entry["children_summary"]:
+            st.caption("Direct Children (click to inspect):")
+            anc_for_child = _ancestors_for(selected_id) + [selected_id]
+            child_cols = st.columns(min(2, len(cur_entry["children_summary"])))
+            for c_i, child_meta in enumerate(cur_entry["children_summary"][:8]):
+                with child_cols[c_i % len(child_cols)]:
+                    st.button(
+                        f"↳ {child_meta['role']}: {child_meta['node_type']}",
+                        key=f"{key_prefix}_ch_{selected_id}_{c_i}",
+                        type="secondary",
+                        width="stretch",
+                        on_click=_ast_jump_node_cb,
+                        args=(key_prefix, child_meta["node_id"], anc_for_child),
+                    )
+
+        snippet = format_source_location_snippet(source_text, cur_entry["line"], cur_entry["column"], span_len=1)
+        st.caption(f"Source Context ({loc_str}):")
+        st.code(snippet, language="text")
+
+    with st.expander("📜 Textual AST Representation (Fallback Pretty Tree)", expanded=False):
+        st.code(ast_root.pretty(), language="text")
+    with st.expander("🧬 Complete Abstract Syntax Tree (JSON Serialization)", expanded=False):
+        st.json(ast_root.to_dict())
+
+
 # Dedicated IDE Stage Detail Inspector Panel
 def _render_stage_inspector(spec: Dict[str, Any]) -> None:
     s_id = spec["id"]
@@ -3495,42 +4047,43 @@ def _render_stage_inspector(spec: Dict[str, Any]) -> None:
                 render_empty_stage("📄", "Empty Source Buffer", "Type or select an example RuleFlow program in the editor above.")
 
     elif s_id == "lexer":
-        with io_in_col:
-            render_html('<div class="rf-io-header">Stage Input • Raw Source Stream</div>')
+        render_html('<div class="rf-io-header">Stage Input • Raw Source Stream</div>')
+        with st.expander(f"📄 View Source Input ({source_lines_count} lines, {len(active_source_text)} chars)", expanded=False):
             st.code(active_source_text if active_source_text.strip() else "// Empty source", language="text")
-        with io_out_col:
-            render_html('<div class="rf-io-header">Stage Output • Emitted Token Stream</div>')
-            if pipeline_results is None:
-                render_empty_stage("🔤", "No Token Output Available", "Click Run Compiler Pipeline, Compile Only, or Start Step-by-Step to inspect emitted tokens.")
-            elif pipeline_results.get("tokens") is not None:
-                toks = pipeline_results["tokens"]
-                st.caption(f"Emitted {len(toks)} token(s) across {len(set(t.type for t in toks))} distinct token type(s).")
-                st.dataframe(format_tokens_for_display(toks), width="stretch", height=220)
-            elif stage_has_failure:
-                st.error(f"Lexical Analysis failed: {error_message}")
-            else:
-                render_empty_stage("🔤", "Tokens Not Produced", "Lexer stage has not produced tokens yet.")
+        render_html('<div class="rf-io-header" style="margin-top: 0.45rem;">Stage Output • Interactive Token Inspector</div>')
+        _render_interactive_token_inspector(
+            tokens=pipeline_results.get("tokens") if pipeline_results else None,
+            source_text=active_source_text,
+            diagnostics=diag_list,
+            is_failed=stage_has_failure,
+            err_msg=error_message,
+            key_prefix="insp_tok",
+            table_height=220,
+        )
 
     elif s_id == "parser":
-        with io_in_col:
-            render_html('<div class="rf-io-header">Stage Input • Token Stream</div>')
-            if pipeline_results and pipeline_results.get("tokens") is not None:
-                toks = pipeline_results["tokens"]
-                st.caption(f"Received {len(toks)} tokens from Lexical Analysis.")
-                st.code("\n".join(repr(t) for t in toks[:30]) + ("\n..." if len(toks) > 30 else ""), language="text")
-            else:
-                render_empty_stage("🌳", "Token Input Unavailable", "Stage 01 (Lexical Analysis) must complete before parsing tokens into an AST.")
-        with io_out_col:
-            render_html('<div class="rf-io-header">Stage Output • Abstract Syntax Tree (AST)</div>')
-            if pipeline_results is None or (failed_stage_idx is None and last_completed_idx < 1):
-                render_empty_stage("🌳", "AST Not Built Yet", "Run or step through Stage 02 (Syntax Analysis) to inspect the AST.")
-            elif failed_stage_idx is not None and failed_stage_idx < 1:
-                render_skipped(1)
-            elif stage_has_failure:
-                st.error(f"Syntax Analysis failed: {error_message}")
-            elif pipeline_results.get("ast") is not None:
-                st.caption(f"AST Root: `{type(pipeline_results['ast']).__name__}` • Total Nodes: `{ast_nodes_count}`")
-                st.code(pipeline_results["ast"].pretty(), language="text")
+        render_html('<div class="rf-io-header">Stage Input • Token Stream From Lexer</div>')
+        if pipeline_results and pipeline_results.get("tokens") is not None:
+            toks = pipeline_results["tokens"]
+            with st.expander(f"🔤 Received {len(toks)} Token(s) from Lexical Analysis", expanded=False):
+                st.code("\n".join(repr(t) for t in toks[:40]) + ("\n..." if len(toks) > 40 else ""), language="text")
+        else:
+            render_empty_stage("🌳", "Token Input Unavailable", "Stage 01 (Lexical Analysis) must complete before parsing tokens into an AST.")
+
+        render_html('<div class="rf-io-header" style="margin-top: 0.45rem;">Stage Output • Interactive AST Explorer</div>')
+        if pipeline_results is not None and failed_stage_idx is not None and failed_stage_idx < 1:
+            render_skipped(1)
+        elif pipeline_results is None or (failed_stage_idx is None and last_completed_idx < 1):
+            render_empty_stage("🌳", "AST Not Built Yet", "Run or step through Stage 02 (Syntax Analysis) to explore the AST.")
+        else:
+            _render_interactive_ast_explorer(
+                ast_root=pipeline_results.get("ast") if pipeline_results else None,
+                source_text=active_source_text,
+                diagnostics=diag_list,
+                is_failed=stage_has_failure,
+                err_msg=error_message,
+                key_prefix="insp_ast",
+            )
 
     elif s_id == "semantic":
         with io_in_col:
@@ -3829,7 +4382,15 @@ with tabs[0]:
         )
     elif failed_stage is not None and failed_stage == 0:
         render_stage_header(0, badge_text="FAILED", is_error=True)
-        st.error(f"Lexical error encountered:\n\n{error_message}")
+        _render_interactive_token_inspector(
+            tokens=pipeline_results.get("tokens"),
+            source_text=active_source_text,
+            diagnostics=diagnostics,
+            is_failed=True,
+            err_msg=error_message,
+            key_prefix="tab_tok",
+            table_height=output_df_height,
+        )
     elif pipeline_results.get("tokens") is not None:
         tokens = pipeline_results["tokens"]
         render_stage_header(0, badge_text=f"{len(tokens)} TOKENS")
@@ -3843,9 +4404,15 @@ with tabs[0]:
         with c3:
             st.metric("Source Lines Tokenized", source_lines_count)
 
-        st.markdown("**Token Stream Table:**")
-        tokens_display = format_tokens_for_display(tokens)
-        st.dataframe(tokens_display, width="stretch", height=output_df_height)
+        _render_interactive_token_inspector(
+            tokens=tokens,
+            source_text=active_source_text,
+            diagnostics=diagnostics,
+            is_failed=False,
+            err_msg=None,
+            key_prefix="tab_tok",
+            table_height=output_df_height,
+        )
 
         with st.expander("View Raw Token Stream Representation"):
             st.code("\n".join(repr(t) for t in tokens), language="text")
@@ -3863,7 +4430,14 @@ with tabs[1]:
         render_skipped(1)
     elif failed_stage is not None and failed_stage == 1:
         render_stage_header(1, badge_text="FAILED", is_error=True)
-        st.error(f"Syntax parsing error encountered:\n\n{error_message}")
+        _render_interactive_ast_explorer(
+            ast_root=pipeline_results.get("ast"),
+            source_text=active_source_text,
+            diagnostics=diagnostics,
+            is_failed=True,
+            err_msg=error_message,
+            key_prefix="tab_ast",
+        )
     elif pipeline_results.get("ast") is not None:
         ast = pipeline_results["ast"]
         render_stage_header(1, badge_text="AST GENERATED")
@@ -3882,11 +4456,14 @@ with tabs[1]:
         with c4:
             st.metric("User Functions Parsed", funcs_count)
 
-        st.markdown("**Indented Hierarchical AST Structure:**")
-        st.code(ast.pretty(), language="text")
-
-        with st.expander("View Complete Abstract Syntax Tree (JSON Serialization)"):
-            st.json(ast.to_dict())
+        _render_interactive_ast_explorer(
+            ast_root=ast,
+            source_text=active_source_text,
+            diagnostics=diagnostics,
+            is_failed=False,
+            err_msg=None,
+            key_prefix="tab_ast",
+        )
     else:
         render_stage_header(1, badge_text="PENDING")
         render_empty_stage(

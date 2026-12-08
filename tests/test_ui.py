@@ -604,6 +604,105 @@ def test_ui_genuine_step_by_step_execution_and_error_halt(monkeypatch, tmp_path)
     assert "BLOCKED" in arch_err
 
 
+def _get_widget_by_key(widgets, key_val: str):
+    for w in widgets:
+        if getattr(w, "key", None) == key_val:
+            return w
+    raise AssertionError(f"Widget with key={key_val!r} not found.")
+
+
+def test_ui_token_inspector_filter_search_clear_and_errors(monkeypatch, tmp_path):
+    """Verify Interactive Token Inspector search, category filters, clear button, token details, empty state & lex errors."""
+    monkeypatch.setenv("RULEFLOW_THEME_FILE", str(tmp_path / "theme.json"))
+    at = AppTest.from_file(APP_FILE, default_timeout=10)
+    at.run()
+
+    # Select lexer stage and compile default SampleRule
+    _get_btn_by_key(at, "rf_stage_btn_lexer").click().run()
+    at.button[0].click().run()
+    assert len(at.exception) == 0
+
+    total_tokens = len(at.session_state["pipeline_results"]["tokens"])
+    assert total_tokens > 5
+
+    # Filter by Keywords category in stage inspector
+    _get_widget_by_key(at.multiselect, "insp_tok_cats").set_value(["Keywords"]).run()
+    assert len(at.exception) == 0
+    cap_text = "\n".join(c.value for c in at.caption)
+    assert f"Showing **6** of **{total_tokens}** total token(s)" in cap_text
+
+    # Search for a specific token lexeme + inspect its detail & source caret snippet
+    _get_widget_by_key(at.text_input, "insp_tok_search").set_value("RULE").run()
+    assert len(at.exception) == 0
+    md_text = "\n".join(m.value for m in at.main.markdown)
+    assert "Stream Index" in md_text
+    assert "Source Location" in md_text
+    code_blocks = "\n".join(c.value for c in at.code)
+    assert "RULE SampleRule:" in code_blocks
+
+    # Clear Filters restores all tokens cleanly
+    _get_btn_by_key(at, "insp_tok_clear").click().run()
+    assert len(at.exception) == 0
+    assert at.session_state["insp_tok_search"] == ""
+    assert f"Showing **{total_tokens}** of **{total_tokens}** total token(s)" in "\n".join(c.value for c in at.caption)
+
+    # Empty source -> handles gracefully with empty token notice
+    _get_source_text_area(at).set_value("")
+    at.button[0].click().run()
+    assert len(at.exception) == 0
+    assert "Empty Token Stream" in "\n".join(m.value for m in at.main.markdown)
+
+    # Lexical error -> displays Lexical Errors Detected separately
+    _get_source_text_area(at).set_value("RULE BadTok:\n    a = 10 @ 2\nEND")
+    at.button[0].click().run()
+    assert len(at.exception) == 0
+    err_md = "\n".join(m.value for m in at.main.markdown)
+    assert "Lexical Errors Detected" in err_md
+    assert "[LEX001]" in err_md
+
+
+def test_ui_ast_explorer_hierarchy_expand_collapse_and_errors(monkeypatch, tmp_path):
+    """Verify Interactive AST Explorer expand/collapse, parent/child drill-down, theme support, and syntax error handling."""
+    monkeypatch.setenv("RULEFLOW_THEME_FILE", str(tmp_path / "theme.json"))
+    at = AppTest.from_file(APP_FILE, default_timeout=10)
+    at.run()
+
+    # Compile nested functions + loops program and inspect parser stage
+    at.sidebar.selectbox[0].select("user_defined_functions.rf").run()
+    _get_btn_by_key(at, "rf_stage_btn_parser").click().run()
+    at.button[0].click().run()
+    assert len(at.exception) == 0
+    assert at.session_state["rf_selected_stage"] == "parser"
+
+    # Verify AST tree rendered and Expand All / Collapse Root buttons work
+    _get_btn_by_key(at, "insp_ast_exp_all").click().run()
+    assert len(at.exception) == 0
+    tree_md_expanded = "\n".join(m.value for m in at.main.markdown)
+    assert "rf-ast-tree-box" in tree_md_expanded
+    assert "FunctionDeclarationNode" in tree_md_expanded
+    assert "RuleDeclarationNode" in tree_md_expanded
+
+    _get_btn_by_key(at, "insp_ast_col_all").click().run()
+    assert len(at.exception) == 0
+    assert "Root Node (None)" in "\n".join(m.value for m in at.main.markdown)
+
+    # Switch to Clean Arctic Light theme and confirm AST explorer preserves selection & readable rendering
+    at.segmented_control[0].set_value("☀️ Light").run()
+    assert len(at.exception) == 0
+    assert at.session_state["rf_theme"] == "light"
+    assert "rf-ast-tree-box" in "\n".join(m.value for m in at.main.markdown)
+
+    # Load syntax error program -> Parser AST explorer renders syntax diagnostics separately cleanly
+    at.sidebar.selectbox[0].select("syntax_error_recovery.rf").run()
+    at.button[0].click().run()
+    assert len(at.exception) == 0
+    assert at.session_state["pipeline_results"]["failed_stage"] == 1
+    syn_md = "\n".join(m.value for m in at.main.markdown)
+    assert "Syntax Errors Detected" in syn_md
+    assert "AST Not Built Due to Syntax Errors" in syn_md
+
+
+
 
 
 
