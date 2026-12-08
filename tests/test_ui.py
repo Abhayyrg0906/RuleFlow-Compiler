@@ -457,6 +457,154 @@ def test_ui_dual_theme_switching_persistence_and_execution(monkeypatch, tmp_path
     assert '"dark"' in prefs_file.read_text(encoding="utf-8")
 
 
+def _get_btn_by_key(at_instance, key_val: str):
+    """Locate a Streamlit button reliably by widget key or label."""
+    for b in at_instance.button:
+        if getattr(b, "key", None) == key_val:
+            return b
+    raise AssertionError(f"Button with key={key_val!r} not found.")
+
+
+def _get_btn_by_label_prefix(at_instance, prefix: str):
+    for b in at_instance.button:
+        if b.label.startswith(prefix):
+            return b
+    raise AssertionError(f"Button starting with {prefix!r} not found.")
+
+
+def test_ui_interactive_pipeline_selection_navigation_and_failure_inspection(monkeypatch, tmp_path):
+    """Verify clickable 9-stage selection, Prev/Next navigation, real outputs, failure view, and stale reset."""
+    monkeypatch.setenv("RULEFLOW_THEME_FILE", str(tmp_path / "theme.json"))
+    at = AppTest.from_file(APP_FILE, default_timeout=10)
+    at.run()
+    assert len(at.exception) == 0
+
+    # 1. Default stage is 'source'; Previous disabled, Next moves to 'lexer'
+    assert at.session_state["rf_selected_stage"] == "source"
+    assert _get_btn_by_key(at, "rf_inspector_prev_btn").disabled is True
+    assert _get_btn_by_key(at, "rf_inspector_next_btn").disabled is False
+
+    _get_btn_by_key(at, "rf_inspector_next_btn").click().run()
+    assert len(at.exception) == 0
+    assert at.session_state["rf_selected_stage"] == "lexer"
+    assert _get_btn_by_key(at, "rf_inspector_prev_btn").disabled is False
+    # Uncompiled lexer shows honest missing output message
+    main_md = "\n".join(m.value for m in at.main.markdown)
+    assert "No Token Output Available" in main_md
+    assert "is-selected" in _find_arch_markdown(at)
+
+    # 2. Clicking final 'output' stage disables Next button
+    _get_btn_by_key(at, "rf_stage_btn_output").click().run()
+    assert at.session_state["rf_selected_stage"] == "output"
+    assert _get_btn_by_key(at, "rf_inspector_next_btn").disabled is True
+    assert "Final Output Unavailable" in "\n".join(m.value for m in at.main.markdown)
+
+    # 3. Compile & Run full pipeline -> inspect every stage preserves results & code
+    at.sidebar.selectbox[0].select("arithmetic_folding.rf").run()
+    at.button[0].click().run()
+    assert len(at.exception) == 0
+    orig_code = at.session_state["rf_source_code"]
+
+    for expected_id, marker in [
+        ("lexer", "Lexical Analysis"),
+        ("parser", "Syntax Analysis"),
+        ("semantic", "Semantic Analysis"),
+        ("ir", "Intermediate Code Generation"),
+        ("optimizer", "Code Optimization"),
+        ("codegen", "Code Generation"),
+        ("execution", "Rule Execution"),
+        ("output", "Final Output"),
+    ]:
+        _get_btn_by_key(at, f"rf_stage_btn_{expected_id}").click().run()
+        assert len(at.exception) == 0
+        assert at.session_state["rf_selected_stage"] == expected_id
+        assert at.session_state["rf_source_code"] == orig_code
+        assert at.session_state["pipeline_results"] is not None
+        assert marker in "\n".join(m.value for m in at.main.markdown)
+
+    # Theme switch preserves selected stage and compilation results
+    _get_btn_by_key(at, "rf_stage_btn_optimizer").click().run()
+    at.segmented_control[0].set_value("☀️ Light").run()
+    assert at.session_state["rf_selected_stage"] == "optimizer"
+    assert at.session_state["pipeline_results"]["optimized_ir"] is not None
+
+    # 4. Failure inspection on semantic error example selects failed stage & shows diagnostic details
+    at.sidebar.selectbox[0].select("undefined_variable_error.rf").run()
+    at.button[0].click().run()
+    assert len(at.exception) == 0
+    assert at.session_state["pipeline_results"]["failed_stage"] == 2
+    assert at.session_state["rf_selected_stage"] == "semantic"
+    inspector_md = "\n".join(m.value for m in at.main.markdown)
+    assert "[SEM001]" in inspector_md
+    assert "attendance" in inspector_md
+
+    # Downstream stage after failure shows SKIPPED rather than passed
+    _get_btn_by_key(at, "rf_stage_btn_ir").click().run()
+    assert "Stage Skipped" in "\n".join(m.value for m in at.main.markdown)
+
+    # 5. Editing source invalidates stale pipeline results cleanly
+    _get_source_text_area(at).input("RULE ModifiedRule:\n    x = 7\nEND\n").run()
+    assert at.session_state["pipeline_results"] is None
+
+
+def test_ui_genuine_step_by_step_execution_and_error_halt(monkeypatch, tmp_path):
+    """Verify genuine stage-by-stage execution (0..6) and immediate halt when a stage fails."""
+    monkeypatch.setenv("RULEFLOW_THEME_FILE", str(tmp_path / "theme.json"))
+    at = AppTest.from_file(APP_FILE, default_timeout=10)
+    at.run()
+    assert len(at.exception) == 0
+
+    # 1. Start Step-by-Step -> runs Stage 0 (Lexer) ONLY
+    _get_btn_by_label_prefix(at, "▶ Start Step-by-Step").click().run()
+    assert len(at.exception) == 0
+    res = at.session_state["pipeline_results"]
+    assert res["mode"] == "step"
+    assert res["last_completed_stage"] == 0
+    assert res["tokens"] is not None
+    assert res["ast"] is None
+    assert res["execution_result"] is None
+    assert at.session_state["rf_selected_stage"] == "lexer"
+
+    arch_step1 = _find_arch_markdown(at)
+    assert "1 / 7" in arch_step1
+    assert "STEPPING" in arch_step1
+
+    # 2. Step sequentially through remaining stages 1..6 (Parser -> Execution)
+    expected_ids = ["parser", "semantic", "ir", "optimizer", "codegen", "execution"]
+    for idx_offset, exp_stage in enumerate(expected_ids, start=1):
+        step_btn = _get_btn_by_label_prefix(at, "⏭️ Step ")
+        assert step_btn.disabled is False
+        step_btn.click().run()
+        assert len(at.exception) == 0
+        res_cur = at.session_state["pipeline_results"]
+        assert res_cur["last_completed_stage"] == idx_offset
+        assert at.session_state["rf_selected_stage"] == exp_stage
+
+    res_done = at.session_state["pipeline_results"]
+    assert res_done["execution_result"].status == "success"
+    assert _get_btn_by_label_prefix(at, "⏭️ Step ").disabled is True
+    assert "7 / 7" in _find_arch_markdown(at)
+    assert "COMPLETED" in _find_arch_markdown(at)
+
+    # 3. Step-by-Step on syntax error halts at Stage 1 (Parser) and blocks downstream stages
+    at.sidebar.selectbox[0].select("syntax_error_recovery.rf").run()
+    _get_btn_by_label_prefix(at, "▶ Start Step-by-Step").click().run()
+    assert len(at.exception) == 0
+    assert at.session_state["pipeline_results"]["last_completed_stage"] == 0
+    _get_btn_by_label_prefix(at, "⏭️ Step ").click().run()
+    assert len(at.exception) == 0
+
+    res_err = at.session_state["pipeline_results"]
+    assert res_err["failed_stage"] == 1
+    assert at.session_state["rf_selected_stage"] == "parser"
+    assert _get_btn_by_label_prefix(at, "⏭️ Step ").disabled is True
+    arch_err = _find_arch_markdown(at)
+    assert "✕ FAIL" in arch_err
+    assert "SKIPPED" in arch_err
+    assert "BLOCKED" in arch_err
+
+
+
 
 
 

@@ -1067,33 +1067,53 @@ button[kind="secondary"]:hover:not(:disabled) {{
     justify-content: space-between;
     gap: 0.28rem;
     text-align: center;
-    transition: border-color 0.18s ease, transform 0.18s ease, background-color 0.2s ease;
+    transition: border-color 0.18s ease, transform 0.18s ease, background-color 0.2s ease, box-shadow 0.18s ease;
 }}
 
 .rf-arch-node:hover {{
-    transform: translateY(-2px);
+    transform: translateY(-1px);
     border-color: var(--border-strong);
+}}
+
+.rf-arch-node.is-selected {{
+    border: 2px solid var(--accent-primary) !important;
+    box-shadow: 0 0 0 1px var(--accent-primary);
+    background: var(--bg-panel);
+}}
+
+.rf-selected-badge {{
+    font-size: 0.56rem;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--accent-primary-text);
+    background: var(--accent-primary-soft);
+    border: 1px solid var(--accent-primary-border);
+    padding: 0.06rem 0.38rem;
+    border-radius: 999px;
+    margin-bottom: 0.1rem;
 }}
 
 .rf-arch-node.state-passed {{
     border-color: var(--color-success-border);
-    background: linear-gradient(180deg, var(--color-success-soft) 0%, var(--bg-secondary) 100%);
+    border-top: 2px solid var(--color-success);
 }}
 
 .rf-arch-node.state-running,
 .rf-arch-node.state-active {{
     border-color: var(--accent-secondary) !important;
-    background: linear-gradient(180deg, var(--accent-secondary-soft) 0%, var(--bg-secondary) 100%);
+    border-top: 2px solid var(--accent-secondary) !important;
     animation: rf-node-pulse 1.2s ease-in-out infinite;
 }}
 
 .rf-arch-node.state-failed {{
     border-color: var(--color-error-border);
-    background: linear-gradient(180deg, var(--color-error-soft) 0%, var(--bg-secondary) 100%);
+    border-top: 2px solid var(--color-error);
+    background: var(--diag-bg);
 }}
 
 .rf-arch-node.state-skipped {{
-    opacity: 0.55;
+    opacity: 0.58;
     border-style: dashed;
 }}
 
@@ -1773,9 +1793,126 @@ a:focus-visible {{
     line-height: 1.45;
 }}
 
+/* 11.6 Interactive Pipeline Controls, Overview & Inspector Panel */
+.rf-pipeline-selector-caption {{
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin: 0.15rem 0 0.3rem 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}}
+
+.rf-overview-grid {{
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin: 0.55rem 0 0.75rem 0;
+}}
+
+.rf-overview-item {{
+    background: var(--bg-panel);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 0.48rem 0.7rem;
+    box-shadow: var(--shadow-card);
+}}
+
+.rf-overview-label {{
+    font-size: 0.62rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+}}
+
+.rf-overview-val {{
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    margin-top: 0.12rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}}
+
+.rf-inspector-card {{
+    background: var(--bg-panel);
+    border: 1px solid var(--border-color);
+    border-left: 3px solid var(--accent-primary);
+    border-radius: var(--radius-lg);
+    padding: 0.9rem 1.05rem;
+    margin-bottom: 0.65rem;
+    box-shadow: var(--shadow-card);
+}}
+
+.rf-inspector-top {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    padding-bottom: 0.65rem;
+    margin-bottom: 0.7rem;
+    border-bottom: 1px solid var(--border-color);
+}}
+
+.rf-inspector-title-row {{
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}}
+
+.rf-inspector-title {{
+    font-size: 1.02rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin: 0;
+}}
+
+.rf-inspector-purpose {{
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+    margin: 0.15rem 0 0 0;
+}}
+
+.rf-algo-box {{
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 0.6rem 0.8rem;
+    font-size: 0.78rem;
+    color: var(--text-primary);
+    line-height: 1.45;
+}}
+
+.rf-algo-label {{
+    font-size: 0.65rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--accent-secondary-text);
+    margin-bottom: 0.2rem;
+}}
+
+.rf-io-header {{
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-secondary);
+    margin-bottom: 0.35rem;
+}}
+
 /* 12. Responsive Breakpoints */
 @media (max-width: 1180px) {{
-    .rf-kpi-grid {{
+    .rf-kpi-grid,
+    .rf-overview-grid {{
         grid-template-columns: repeat(3, minmax(0, 1fr));
     }}
     .rf-header-container {{
@@ -1789,7 +1926,8 @@ a:focus-visible {{
         padding-left: 0.75rem !important;
         padding-right: 0.75rem !important;
     }}
-    .rf-kpi-grid {{
+    .rf-kpi-grid,
+    .rf-overview-grid {{
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }}
     .rf-header-container {{
@@ -1929,26 +2067,302 @@ ARCH_SVG_ICONS = {
 }
 
 
+PIPELINE_STAGES: List[Dict[str, Any]] = [
+    {
+        "id": "source",
+        "node_idx": 0,
+        "compiler_idx": None,
+        "badge": "INPUT",
+        "name": "Source Code",
+        "short": "Source",
+        "icon": "📄",
+        "purpose": "Captures the raw RuleFlow DSL source program and sidebar external input declarations prior to compilation.",
+        "algorithm": "UTF-8 source ingestion, line-boundary indexing, and dirty-state tracking against the active example template.",
+    },
+    {
+        "id": "lexer",
+        "node_idx": 1,
+        "compiler_idx": 0,
+        "badge": "STAGE 01",
+        "name": "Lexical Analysis",
+        "short": "Lexer",
+        "icon": "🔤",
+        "purpose": STAGE_DESCRIPTIONS[0],
+        "algorithm": "Deterministic longest-match (maximal-munch) regex tokenization producing typed Token(type, value, line, column) objects while skipping comments and whitespace.",
+    },
+    {
+        "id": "parser",
+        "node_idx": 2,
+        "compiler_idx": 1,
+        "badge": "STAGE 02",
+        "name": "Syntax Analysis",
+        "short": "Parser",
+        "icon": "🌳",
+        "purpose": STAGE_DESCRIPTIONS[1],
+        "algorithm": "Recursive-descent LL parsing with operator-precedence climbing and panic-mode statement synchronization to recover and report multiple syntax errors cleanly.",
+    },
+    {
+        "id": "semantic",
+        "node_idx": 3,
+        "compiler_idx": 2,
+        "badge": "STAGE 03",
+        "name": "Semantic Analysis",
+        "short": "Semantics",
+        "icon": "🛡️",
+        "purpose": STAGE_DESCRIPTIONS[2],
+        "algorithm": "Scoped symbol-table construction enforcing static types, INTEGER-to-DECIMAL widening, branch definite assignment, WHILE boolean guards, and isolated function scopes.",
+    },
+    {
+        "id": "ir",
+        "node_idx": 4,
+        "compiler_idx": 3,
+        "badge": "STAGE 04",
+        "name": "Intermediate Code Generation",
+        "short": "IR Gen",
+        "icon": "⚙️",
+        "purpose": STAGE_DESCRIPTIONS[3],
+        "algorithm": "Linear AST lowering to Three-Address Code (TAC) quadruples with compiler temporary allocation (t0, t1, ...) and short-circuit boolean jump lowering.",
+    },
+    {
+        "id": "optimizer",
+        "node_idx": 5,
+        "compiler_idx": 4,
+        "badge": "STAGE 05",
+        "name": "Code Optimization",
+        "short": "Optimizer",
+        "icon": "⚡",
+        "purpose": STAGE_DESCRIPTIONS[4],
+        "algorithm": "Iterative fixed-point passes combining Constant Propagation, Constant Folding (with division-by-zero safety guards), and Dead Temporary Elimination.",
+    },
+    {
+        "id": "codegen",
+        "node_idx": 6,
+        "compiler_idx": 5,
+        "badge": "STAGE 06",
+        "name": "Code Generation",
+        "short": "Codegen",
+        "icon": "📦",
+        "purpose": STAGE_DESCRIPTIONS[5],
+        "algorithm": "Finalizes optimized TAC instructions, resolves branch labels and function frame boundaries, and produces the executable stream for VM dispatch.",
+    },
+    {
+        "id": "execution",
+        "node_idx": 7,
+        "compiler_idx": 6,
+        "badge": "STAGE 07",
+        "name": "Rule Execution",
+        "short": "Execution",
+        "icon": "🚀",
+        "purpose": STAGE_DESCRIPTIONS[6],
+        "algorithm": "Step-limited stackless TAC Virtual Machine executing instructions inside an isolated environment with call stack frames and runtime arithmetic diagnostics.",
+    },
+    {
+        "id": "output",
+        "node_idx": 8,
+        "compiler_idx": None,
+        "badge": "OUTPUT",
+        "name": "Final Output",
+        "short": "Output",
+        "icon": "📊",
+        "purpose": "Collects user-visible evaluated rule variables (excluding compiler temporaries), final runtime environment snapshot, and step metrics.",
+        "algorithm": "Filters user-declared rule variables from temporary registers and serializes heterogeneous runtime values for typed inspection.",
+    },
+]
+
+PIPELINE_STAGE_ORDER = [s["id"] for s in PIPELINE_STAGES]
+PIPELINE_STAGE_BY_ID = {s["id"]: s for s in PIPELINE_STAGES}
+
+
+def _get_effective_failed_stage(pipeline_res: Optional[Dict[str, Any]]) -> Optional[int]:
+    """Return effective failing compiler stage index (0..6) including runtime VM failures."""
+    if not pipeline_res:
+        return None
+    raw_failed = pipeline_res.get("failed_stage")
+    if raw_failed is not None:
+        return raw_failed
+    exec_res = pipeline_res.get("execution_result")
+    if exec_res is not None and exec_res.status not in ("success", "ready"):
+        return 6
+    return None
+
+
+def _get_last_completed_stage(pipeline_res: Optional[Dict[str, Any]]) -> int:
+    """Return highest completed compiler stage index (-1 if none completed)."""
+    if not pipeline_res:
+        return -1
+    if "last_completed_stage" in pipeline_res and pipeline_res["last_completed_stage"] is not None:
+        return int(pipeline_res["last_completed_stage"])
+    eff_failed = _get_effective_failed_stage(pipeline_res)
+    if eff_failed is not None:
+        return eff_failed - 1
+    if pipeline_res.get("execution_result") is not None:
+        return 6
+    if pipeline_res.get("target_code") is not None:
+        return 5
+    if pipeline_res.get("optimized_ir") is not None:
+        return 4
+    if pipeline_res.get("ir_instructions") is not None:
+        return 3
+    if pipeline_res.get("symbol_tables") is not None:
+        return 2
+    if pipeline_res.get("ast") is not None:
+        return 1
+    if pipeline_res.get("tokens") is not None:
+        return 0
+    return -1
+
+
+def _get_stage_status_meta(
+    stage_spec: Dict[str, Any],
+    pipeline_res: Optional[Dict[str, Any]],
+    source_text: str,
+    active_stage: Optional[int] = None,
+) -> tuple[str, str, str, str]:
+    """Compute (node_state_cls, pill_cls, pill_text, status_summary) for any of the 9 stages."""
+    stage_id = stage_spec["id"]
+    eff_failed = _get_effective_failed_stage(pipeline_res)
+    last_done = _get_last_completed_stage(pipeline_res)
+    is_compile_only = bool(pipeline_res and pipeline_res.get("mode") == "compile_only")
+
+    if stage_id == "source":
+        has_src = bool(source_text and source_text.strip())
+        if has_src:
+            return ("state-passed", "rf-pill-passed", "READY", "Source Code Loaded")
+        return ("state-skipped", "rf-pill-skipped", "EMPTY", "Empty Source Buffer")
+
+    if stage_id == "output":
+        if active_stage is not None or pipeline_res is None:
+            return ("state-pending", "rf-pill-pending", "PENDING", "Awaiting Pipeline Execution")
+        if eff_failed is not None:
+            return ("state-skipped", "rf-pill-failed", "BLOCKED", f"Blocked by Stage 0{eff_failed + 1} Error")
+        if is_compile_only or (last_done < 6):
+            return ("state-pending", "rf-pill-pending", "PENDING", "Awaiting Rule Execution (Stage 07)")
+        exec_res = pipeline_res.get("execution_result")
+        if exec_res is not None:
+            if exec_res.status in ("success", "ready"):
+                return ("state-passed", "rf-pill-passed", "✓ READY", f"Completed ({exec_res.status.upper()})")
+            return ("state-failed", "rf-pill-failed", "✕ ERR", "Runtime Execution Failed")
+        return ("state-passed", "rf-pill-passed", "✓ READY", "Output Available")
+
+    idx = stage_spec["compiler_idx"]
+    assert idx is not None
+
+    if active_stage is not None:
+        if idx < active_stage:
+            return ("state-passed", "rf-pill-passed", "✓ PASS", "Stage Completed")
+        if idx == active_stage:
+            return ("state-running", "rf-pill-running", "RUNNING", "Currently Executing")
+        return ("state-pending", "rf-pill-pending", "IDLE", "Queued")
+
+    if pipeline_res is None:
+        return ("state-pending", "rf-pill-pending", "IDLE", "Not Yet Executed")
+
+    if eff_failed is not None:
+        if idx < eff_failed:
+            return ("state-passed", "rf-pill-passed", "✓ PASS", "Stage Passed")
+        if idx == eff_failed:
+            return ("state-failed", "rf-pill-failed", "✕ FAIL", "Halted Here With Error")
+        return ("state-skipped", "rf-pill-skipped", "SKIPPED", f"Skipped Due to Stage 0{eff_failed + 1} Failure")
+
+    if idx <= last_done:
+        return ("state-passed", "rf-pill-passed", "✓ PASS", "Stage Passed")
+
+    if pipeline_res.get("mode") == "step" and idx == last_done + 1:
+        return ("state-pending", "rf-pill-running", "PENDING", "Next Stage Ready to Step")
+
+    return ("state-pending", "rf-pill-pending", "IDLE", "Not Yet Executed")
+
+
+def _run_single_stage(
+    stage_idx: int,
+    results: Dict[str, Any],
+    input_types: Dict[str, str],
+    runtime_inputs: Dict[str, Any],
+) -> bool:
+    """Execute one compiler/runtime stage (0..6) using genuine compiler modules."""
+    source_text = results["source_code"]
+    try:
+        if stage_idx == 0:
+            lexer = Lexer(source_text)
+            results["tokens"] = lexer.tokenize()
+        elif stage_idx == 1:
+            parser = Parser(results["tokens"], source_code=source_text, recovery=True)
+            results["ast"] = parser.parse()
+        elif stage_idx == 2:
+            analyzer = SemanticAnalyzer(
+                results["ast"], input_types=input_types, source_code=source_text, recovery=True
+            )
+            analyzer.analyze()
+            results["symbol_tables"] = {
+                name: table.to_dict() for name, table in analyzer.symbol_tables.items()
+            }
+            results["symbol_table"] = analyzer.symbol_table
+        elif stage_idx == 3:
+            ir_gen = IRGenerator(results["ast"])
+            results["ir_instructions"] = ir_gen.generate()
+        elif stage_idx == 4:
+            opt_reporter = DiagnosticReporter(source_code=source_text)
+            optimizer = Optimizer(results["ir_instructions"], reporter=opt_reporter)
+            results["optimized_ir"] = optimizer.optimize()
+            results["optimization_log"] = optimizer.get_log()
+            results["optimization_warnings"] = opt_reporter.get_warnings()
+        elif stage_idx == 5:
+            codegen = CodeGenerator(results["optimized_ir"])
+            results["target_code"] = codegen.generate()
+        elif stage_idx == 6:
+            executor = Executor(results["target_code"], symbol_table=results.get("symbol_table", {}))
+            execution_result = executor.execute(runtime_inputs)
+            results["execution_result"] = execution_result
+            if execution_result.status == "failed" and execution_result.diagnostic:
+                results["failed_stage"] = 6
+                results["error_message"] = execution_result.error or str(execution_result.message)
+                results["diagnostics"] = [execution_result.diagnostic]
+                return False
+            if execution_result.status not in ("success", "ready"):
+                results["failed_stage"] = 6
+                results["error_message"] = execution_result.error or str(execution_result.message)
+                return False
+        results["last_completed_stage"] = stage_idx
+        return True
+    except LexerError as err:
+        results["failed_stage"] = 0
+        results["error_message"] = str(err)
+        results["diagnostics"] = [err.diagnostic]
+        return False
+    except ParserError as err:
+        results["failed_stage"] = 1
+        results["error_message"] = str(err)
+        results["diagnostics"] = getattr(err, "diagnostics", [err.diagnostic])
+        return False
+    except SemanticError as err:
+        results["failed_stage"] = 2
+        results["error_message"] = str(err)
+        results["diagnostics"] = getattr(err, "diagnostics", [err.diagnostic])
+        return False
+    except ExecutionError as err:
+        results["failed_stage"] = 6
+        results["error_message"] = str(err)
+        results["diagnostics"] = [err.diagnostic]
+        return False
+    except Exception as err:
+        results["failed_stage"] = stage_idx
+        results["error_message"] = str(err)
+        return False
+
+
 def build_architecture_pipeline_html(
     pipeline_res: Optional[Dict[str, Any]],
     source_text: str,
     active_stage: Optional[int] = None,
+    selected_stage_id: Optional[str] = None,
 ) -> str:
-    """Build the connected 9-node compiler architecture HTML and progress telemetry."""
-    raw_failed = pipeline_res.get("failed_stage") if pipeline_res else None
-    effective_failed = raw_failed
-    if (
-        effective_failed is None
-        and pipeline_res is not None
-        and pipeline_res.get("execution_result") is not None
-        and pipeline_res["execution_result"].status not in ("success", "ready")
-    ):
-        effective_failed = 6
-
-    compile_only_mode = (
-        pipeline_res is not None
-        and effective_failed is None
+    """Build the interactive 9-stage compiler architecture HTML and progress telemetry."""
+    effective_failed = _get_effective_failed_stage(pipeline_res)
+    last_done = _get_last_completed_stage(pipeline_res)
+    is_compile_only = bool(
+        pipeline_res
         and active_stage is None
+        and effective_failed is None
         and pipeline_res.get("execution_result") is None
         and pipeline_res.get("target_code") is not None
     )
@@ -1970,10 +2384,10 @@ def build_architecture_pipeline_html(
                 conn_cls = "conn-failed"
             else:
                 conn_cls = "conn-skipped"
-        elif compile_only_mode:
-            conn_cls = "conn-passed" if conn_idx < 6 else "conn-pending"
-        else:
+        elif conn_idx <= last_done:
             conn_cls = "conn-passed"
+        else:
+            conn_cls = "conn-pending"
 
         return (
             f'<div class="rf-arch-connector {conn_cls}">'
@@ -1983,6 +2397,7 @@ def build_architecture_pipeline_html(
         )
 
     def make_node(
+        stage_id: str,
         label_top: str,
         name: str,
         desc: str,
@@ -1995,8 +2410,11 @@ def build_architecture_pipeline_html(
         safe_tip = html.escape(full_tooltip, quote=True)
         safe_name = html.escape(name)
         safe_desc = html.escape(desc)
+        sel_cls = " is-selected" if selected_stage_id == stage_id else ""
+        sel_tag = '<div class="rf-selected-badge">SELECTED</div>' if selected_stage_id == stage_id else ""
         return (
-            f'<div class="rf-arch-node {state_cls}" title="{safe_tip}">'
+            f'<div class="rf-arch-node {state_cls}{sel_cls}" title="{safe_tip}">'
+            f'{sel_tag}'
             f'<div class="rf-arch-icon-wrap">{icon_svg}</div>'
             f'<div class="rf-arch-node-num">{label_top}</div>'
             f'<div class="rf-arch-node-name">{safe_name}</div>'
@@ -2008,17 +2426,19 @@ def build_architecture_pipeline_html(
     parts: List[str] = []
 
     # Node 0: INPUT - Source Code
+    src_spec = PIPELINE_STAGES[0]
+    src_state, src_pill_cls, src_pill_text, _ = _get_stage_status_meta(
+        src_spec, pipeline_res, source_text, active_stage=active_stage
+    )
     has_src = bool(source_text and source_text.strip())
-    src_state = "state-passed" if has_src else "state-skipped"
-    src_pill_cls = "rf-pill-passed" if has_src else "rf-pill-skipped"
-    src_pill_text = "READY" if has_src else "EMPTY"
     src_lines = len(source_text.strip().splitlines()) if has_src else 0
     parts.append(
         make_node(
+            "source",
             "INPUT",
             "Source Code",
             f"{src_lines} line(s) DSL" if has_src else "No code loaded",
-            "Raw RuleFlow DSL source code passed into the compilation pipeline.",
+            f"{src_spec['name']}: {src_spec['purpose']}",
             ARCH_SVG_ICONS["input"],
             src_state,
             src_pill_cls,
@@ -2026,34 +2446,17 @@ def build_architecture_pipeline_html(
         )
     )
 
-    # Nodes 1..7: Stages 01..07
+    # Nodes 1..7: Compiler Stages 01..07
     for idx in range(7):
         parts.append(make_connector(idx))
-
-        if active_stage is not None:
-            if idx < active_stage:
-                cls_state, pill_cls, pill_text = "state-passed", "rf-pill-passed", "✓ PASS"
-            elif idx == active_stage:
-                cls_state, pill_cls, pill_text = "state-running", "rf-pill-running", "RUNNING"
-            else:
-                cls_state, pill_cls, pill_text = "state-pending", "rf-pill-pending", "IDLE"
-        elif pipeline_res is None:
-            cls_state, pill_cls, pill_text = "state-pending", "rf-pill-pending", "IDLE"
-        elif effective_failed is not None:
-            if idx < effective_failed:
-                cls_state, pill_cls, pill_text = "state-passed", "rf-pill-passed", "✓ PASS"
-            elif idx == effective_failed:
-                cls_state, pill_cls, pill_text = "state-failed", "rf-pill-failed", "✕ FAIL"
-            else:
-                cls_state, pill_cls, pill_text = "state-skipped", "rf-pill-skipped", "SKIPPED"
-        elif compile_only_mode and idx == 6:
-            cls_state, pill_cls, pill_text = "state-pending", "rf-pill-pending", "IDLE"
-        else:
-            cls_state, pill_cls, pill_text = "state-passed", "rf-pill-passed", "✓ PASS"
-
+        spec = PIPELINE_STAGES[idx + 1]
+        cls_state, pill_cls, pill_text, _ = _get_stage_status_meta(
+            spec, pipeline_res, source_text, active_stage=active_stage
+        )
         parts.append(
             make_node(
-                f"STAGE 0{idx + 1}",
+                spec["id"],
+                spec["badge"],
                 ARCH_STAGE_NAMES[idx],
                 ARCH_STAGE_RESPONSIBILITIES[idx],
                 f"{STAGE_NAMES[idx]}: {STAGE_DESCRIPTIONS[idx]}",
@@ -2068,25 +2471,17 @@ def build_architecture_pipeline_html(
     parts.append(make_connector(7))
 
     # Node 8: OUTPUT - Final Output
-    if active_stage is not None or pipeline_res is None or compile_only_mode:
-        out_state, out_pill_cls, out_pill_text = "state-pending", "rf-pill-pending", "PENDING"
-    elif effective_failed is not None:
-        out_state, out_pill_cls, out_pill_text = "state-skipped", "rf-pill-failed", "BLOCKED"
-    elif pipeline_res.get("execution_result") is not None:
-        exec_res = pipeline_res["execution_result"]
-        if exec_res.status in ("success", "ready"):
-            out_state, out_pill_cls, out_pill_text = "state-passed", "rf-pill-passed", "✓ READY"
-        else:
-            out_state, out_pill_cls, out_pill_text = "state-failed", "rf-pill-failed", "✕ ERR"
-    else:
-        out_state, out_pill_cls, out_pill_text = "state-passed", "rf-pill-passed", "✓ READY"
-
+    out_spec = PIPELINE_STAGES[8]
+    out_state, out_pill_cls, out_pill_text, _ = _get_stage_status_meta(
+        out_spec, pipeline_res, source_text, active_stage=active_stage
+    )
     parts.append(
         make_node(
+            "output",
             "OUTPUT",
             "Final Output",
             "Result & VM trace",
-            "Final evaluated rule outputs, runtime environment snapshot, and disassembled VM trace.",
+            f"{out_spec['name']}: {out_spec['purpose']}",
             ARCH_SVG_ICONS["output"],
             out_state,
             out_pill_cls,
@@ -2110,11 +2505,17 @@ def build_architecture_pipeline_html(
         progress_pct = round((effective_failed / 7) * 100)
         current_stage_label = f"Halted at Stage 0{effective_failed + 1} • {ARCH_STAGE_NAMES[effective_failed]}"
         final_status_label, prog_cls, dot_cls = "FAILED", "prog-failed", "failed"
-    elif compile_only_mode:
+    elif is_compile_only:
         completed_stages = 6
         progress_pct = round((6 / 7) * 100)
         current_stage_label = "Compiled (Stage 07 Pending)"
         final_status_label, prog_cls, dot_cls = "COMPILED", "prog-passed", "passed"
+    elif last_done < 6:
+        completed_stages = max(0, last_done + 1)
+        progress_pct = round((completed_stages / 7) * 100)
+        next_idx = last_done + 1
+        current_stage_label = f"Stepped {completed_stages}/7 (Next: {ARCH_STAGE_NAMES[next_idx]})"
+        final_status_label, prog_cls, dot_cls = "STEPPING", "prog-running", "running"
     else:
         completed_stages = 7
         progress_pct = 100
@@ -2132,7 +2533,7 @@ def build_architecture_pipeline_html(
         f'<div class="rf-arch-heading-group">'
         f'<span class="rf-arch-title-dot {dot_cls}"></span>'
         f'<span class="rf-arch-title-text">Compiler Pipeline Architecture</span>'
-        f'<span class="rf-arch-subtitle-chip">9-Stage End-to-End Flow</span>'
+        f'<span class="rf-arch-subtitle-chip">9-Stage Interactive Workflow</span>'
         f'</div>'
         f'<div class="rf-arch-telemetry">'
         f'<span class="rf-telemetry-chip"><span class="rf-telemetry-label">Stages</span><span class="rf-telemetry-val">{completed_stages} / 7</span></span>'
@@ -2158,6 +2559,10 @@ def build_architecture_pipeline_html(
 # -------------------------------------------------------------
 if "pipeline_results" not in st.session_state:
     st.session_state["pipeline_results"] = None
+if "rf_selected_stage" not in st.session_state:
+    st.session_state["rf_selected_stage"] = "source"
+if st.session_state["rf_selected_stage"] not in PIPELINE_STAGE_BY_ID:
+    st.session_state["rf_selected_stage"] = "source"
 
 with st.sidebar:
     render_html(
@@ -2305,20 +2710,22 @@ for line in runtime_values_input.strip().splitlines():
 
 st.sidebar.markdown("---")
 pipeline_results = st.session_state.get("pipeline_results")
-failed_stage_idx = pipeline_results.get("failed_stage") if pipeline_results else None
-if (
-    failed_stage_idx is None
-    and pipeline_results is not None
-    and pipeline_results.get("execution_result") is not None
-    and pipeline_results["execution_result"].status not in ("success", "ready")
-):
-    failed_stage_idx = 6
+failed_stage_idx = _get_effective_failed_stage(pipeline_results)
+last_completed_idx = _get_last_completed_stage(pipeline_results)
 
 compile_only_flag = (
     pipeline_results is not None
     and failed_stage_idx is None
     and pipeline_results.get("execution_result") is None
     and pipeline_results.get("target_code") is not None
+    and pipeline_results.get("mode") != "step"
+)
+
+step_in_progress_flag = (
+    pipeline_results is not None
+    and failed_stage_idx is None
+    and pipeline_results.get("mode") == "step"
+    and last_completed_idx < 6
 )
 
 # Sidebar Pipeline Stage Overview
@@ -2333,10 +2740,14 @@ for idx, s_name in enumerate(STAGE_SHORT_NAMES):
             item_cls, dot_cls, state_lbl = "is-failed", "failed", "Fail"
         else:
             item_cls, dot_cls, state_lbl = "is-skipped", "", "Skip"
+    elif idx <= last_completed_idx:
+        item_cls, dot_cls, state_lbl = "is-passed", "passed", "Pass"
     elif compile_only_flag and idx == 6:
         item_cls, dot_cls, state_lbl = "", "pending", "Pending"
+    elif step_in_progress_flag and idx == last_completed_idx + 1:
+        item_cls, dot_cls, state_lbl = "", "pending", "Next"
     else:
-        item_cls, dot_cls, state_lbl = "is-passed", "passed", "Pass"
+        item_cls, dot_cls, state_lbl = "", "", "Idle"
 
     side_stages_html.append(
         f'<div class="rf-side-stage-item {item_cls}">'
@@ -2395,6 +2806,13 @@ if pipeline_results is not None:
         else:
             exec_badge_html = '<span class="rf-badge rf-badge-status-fail">✕ VM: RUNTIME ERROR</span>'
             status_text = "RUNTIME ERROR"
+    elif step_in_progress_flag:
+        if last_completed_idx >= 5:
+            compile_badge_html = '<span class="rf-badge rf-badge-status-pass">✓ COMPILE: PASS (01–06)</span>'
+        else:
+            compile_badge_html = f'<span class="rf-badge rf-badge-status-warn">◷ COMPILE: STEP 0{last_completed_idx + 1}/06</span>'
+        exec_badge_html = '<span class="rf-badge rf-badge-status-idle">○ VM: NOT RUN</span>'
+        status_text = "STEPPING"
     else:
         compile_badge_html = '<span class="rf-badge rf-badge-status-pass">✓ COMPILE: PASS (01–06)</span>'
         exec_badge_html = '<span class="rf-badge rf-badge-status-warn">◷ VM: PENDING RUN</span>'
@@ -2466,6 +2884,8 @@ elif failed_stage_idx is not None:
     completed_kpi_stages = failed_stage_idx
 elif compile_only_flag:
     completed_kpi_stages = 6
+elif step_in_progress_flag:
+    completed_kpi_stages = max(0, last_completed_idx + 1)
 else:
     completed_kpi_stages = 7
 
@@ -2682,6 +3102,11 @@ elif compile_only_flag:
     banner_cls = "is-compiled"
     banner_left = '<span class="rf-workflow-banner-strong">Compilation Complete (Stages 01–06)</span> — Target TAC generated. Click <b>Run Compiler Pipeline</b> when ready to execute Stage 07.'
     banner_right = "Compile: Passed • Execution: Pending Run"
+elif step_in_progress_flag:
+    next_s_idx = last_completed_idx + 1
+    banner_cls = "is-compiled"
+    banner_left = f'<span class="rf-workflow-banner-strong">Step-by-Step Active ({last_completed_idx + 1} / 7 Completed)</span> — Next available stage: <b>Stage 0{next_s_idx + 1} ({html.escape(STAGE_NAMES[next_s_idx])})</b>.'
+    banner_right = f"Compile: Step {last_completed_idx + 1}/6 • Execution: {'Pending' if next_s_idx == 6 else 'Not Run'}"
 else:
     exec_res = pipeline_results.get("execution_result")
     exec_label = exec_res.status.upper() if exec_res else "DONE"
@@ -2703,19 +3128,90 @@ render_html(
 # Compiler Pipeline Visualization Placeholder
 # -------------------------------------------------------------
 render_html("<div style='margin-top: 0.65rem;'></div>")
+selected_stage_id = st.session_state.get("rf_selected_stage", "source")
 arch_placeholder = st.empty()
 render_html_into(
     arch_placeholder,
-    build_architecture_pipeline_html(pipeline_results, active_source_text),
+    build_architecture_pipeline_html(
+        pipeline_results,
+        active_source_text,
+        selected_stage_id=selected_stage_id,
+    ),
 )
 
 # -------------------------------------------------------------
-# Compiler Execution Logic
+# Interactive Step-by-Step Controls & Clickable Stage Selector
 # -------------------------------------------------------------
-if compile_and_run_btn or compile_only_btn:
-    run_vm = bool(compile_and_run_btn)
+def _select_stage_callback(stage_id: str) -> None:
+    if stage_id in PIPELINE_STAGE_BY_ID:
+        st.session_state["rf_selected_stage"] = stage_id
+
+
+def _navigate_stage_callback(delta: int) -> None:
+    cur_id = st.session_state.get("rf_selected_stage", "source")
+    cur_idx = PIPELINE_STAGE_ORDER.index(cur_id) if cur_id in PIPELINE_STAGE_ORDER else 0
+    new_idx = max(0, min(len(PIPELINE_STAGE_ORDER) - 1, cur_idx + delta))
+    st.session_state["rf_selected_stage"] = PIPELINE_STAGE_ORDER[new_idx]
+
+
+step_col1, step_col2, step_col3 = st.columns([2.2, 2.2, 5.6])
+with step_col1:
+    start_step_btn = st.button(
+        "▶ Start Step-by-Step",
+        type="secondary",
+        width="stretch",
+        help="Begin interactive stage-by-stage compilation starting at Stage 01 (Lexer).",
+    )
+with step_col2:
+    can_step_next = (
+        pipeline_results is not None
+        and failed_stage_idx is None
+        and last_completed_idx >= 0
+        and last_completed_idx < 6
+    )
+    next_step_label = (
+        f"⏭️ Step Stage 0{last_completed_idx + 2}"
+        if can_step_next
+        else "⏭️ Step Next Stage"
+    )
+    step_next_btn = st.button(
+        next_step_label,
+        type="secondary",
+        disabled=(not can_step_next),
+        width="stretch",
+        help="Execute the next pending compiler stage using actual intermediate outputs.",
+    )
+with step_col3:
+    if can_step_next:
+        next_stage_name = STAGE_NAMES[last_completed_idx + 1]
+        step_hint = f"Next stage ready: Stage 0{last_completed_idx + 2} — {next_stage_name}"
+    elif failed_stage_idx is not None:
+        step_hint = f"Halted at Stage 0{failed_stage_idx + 1} ({STAGE_NAMES[failed_stage_idx]}) — click failed node to inspect."
+    elif pipeline_results is not None and last_completed_idx == 6:
+        step_hint = "All 7 compiler/VM stages finished. Click any stage below or restart step mode."
+    else:
+        step_hint = "Click any stage below to inspect its role, or use Start Step-by-Step to execute stage by stage."
+    st.caption(f"Interactive Control: {step_hint}")
+
+# Invalidate stale compilation/step results immediately when editor buffer changed
+if (
+    pipeline_results is not None
+    and not (compile_and_run_btn or compile_only_btn or start_step_btn or step_next_btn)
+    and pipeline_results.get("source_code") != source_code
+):
+    st.session_state["pipeline_results"] = None
+    st.rerun()
+
+# -------------------------------------------------------------
+# Compiler Execution Logic (Full / Compile-Only / Step-by-Step)
+# -------------------------------------------------------------
+if compile_and_run_btn or compile_only_btn or start_step_btn:
+    mode_name = "step" if start_step_btn else ("full" if compile_and_run_btn else "compile_only")
+    target_end_stage = 0 if start_step_btn else (6 if compile_and_run_btn else 5)
     results: Dict[str, Any] = {
         "source_code": source_code,
+        "mode": mode_name,
+        "last_completed_stage": -1,
         "failed_stage": None,
         "error_message": None,
         "diagnostics": [],
@@ -2731,114 +3227,502 @@ if compile_and_run_btn or compile_only_btn:
         "execution_result": None,
     }
 
-    with st.spinner("Running RuleFlow compilation pipeline..."):
-        try:
-            # Stage 0: Lexical Analysis
-            try:
-                render_html_into(arch_placeholder, build_architecture_pipeline_html(results, source_code, active_stage=0))
-                lexer = Lexer(source_code)
-                tokens = lexer.tokenize()
-                results["tokens"] = tokens
-            except LexerError as err:
-                results["failed_stage"] = 0
-                results["error_message"] = str(err)
-                results["diagnostics"] = [err.diagnostic]
-                raise
+    spinner_msg = (
+        "Executing Stage 01 (Lexical Analysis)..."
+        if start_step_btn
+        else "Running RuleFlow compilation pipeline..."
+    )
+    with st.spinner(spinner_msg):
+        for s_idx in range(target_end_stage + 1):
+            render_html_into(
+                arch_placeholder,
+                build_architecture_pipeline_html(
+                    results,
+                    source_code,
+                    active_stage=s_idx,
+                    selected_stage_id=PIPELINE_STAGE_ORDER[s_idx + 1] if start_step_btn else selected_stage_id,
+                ),
+            )
+            ok = _run_single_stage(s_idx, results, input_types, runtime_inputs)
+            if not ok:
+                st.session_state["rf_selected_stage"] = PIPELINE_STAGE_ORDER[s_idx + 1]
+                break
+        else:
+            if start_step_btn:
+                st.session_state["rf_selected_stage"] = PIPELINE_STAGE_ORDER[1]  # "lexer"
 
-            # Stage 1: Syntax Analysis (Parser)
-            try:
-                render_html_into(arch_placeholder, build_architecture_pipeline_html(results, source_code, active_stage=1))
-                parser = Parser(tokens, source_code=source_code, recovery=True)
-                ast = parser.parse()
-                results["ast"] = ast
-            except ParserError as err:
-                results["failed_stage"] = 1
-                results["error_message"] = str(err)
-                diags = getattr(err, "diagnostics", [err.diagnostic])
-                results["diagnostics"] = diags
-                raise
-
-            # Stage 2: Semantic Analysis & Scoping
-            try:
-                render_html_into(arch_placeholder, build_architecture_pipeline_html(results, source_code, active_stage=2))
-                analyzer = SemanticAnalyzer(
-                    ast, input_types=input_types, source_code=source_code, recovery=True
-                )
-                analyzer.analyze()
-                results["symbol_tables"] = {
-                    name: table.to_dict() for name, table in analyzer.symbol_tables.items()
-                }
-                results["symbol_table"] = analyzer.symbol_table
-            except SemanticError as err:
-                results["failed_stage"] = 2
-                results["error_message"] = str(err)
-                diags = getattr(err, "diagnostics", [err.diagnostic])
-                results["diagnostics"] = diags
-                raise
-
-            # Stage 3: Intermediate Code Generation
-            try:
-                render_html_into(arch_placeholder, build_architecture_pipeline_html(results, source_code, active_stage=3))
-                ir_gen = IRGenerator(ast)
-                ir_instructions = ir_gen.generate()
-                results["ir_instructions"] = ir_instructions
-            except Exception as err:
-                results["failed_stage"] = 3
-                results["error_message"] = str(err)
-                raise
-
-            # Stage 4: Code Optimization
-            try:
-                render_html_into(arch_placeholder, build_architecture_pipeline_html(results, source_code, active_stage=4))
-                opt_reporter = DiagnosticReporter(source_code=source_code)
-                optimizer = Optimizer(ir_instructions, reporter=opt_reporter)
-                optimized_ir = optimizer.optimize()
-                results["optimized_ir"] = optimized_ir
-                results["optimization_log"] = optimizer.get_log()
-                results["optimization_warnings"] = opt_reporter.get_warnings()
-            except Exception as err:
-                results["failed_stage"] = 4
-                results["error_message"] = str(err)
-                raise
-
-            # Stage 5: Target Code Generation
-            try:
-                render_html_into(arch_placeholder, build_architecture_pipeline_html(results, source_code, active_stage=5))
-                codegen = CodeGenerator(optimized_ir)
-                target_code = codegen.generate()
-                results["target_code"] = target_code
-            except Exception as err:
-                results["failed_stage"] = 5
-                results["error_message"] = str(err)
-                raise
-
-            # Stage 6: Rule Execution (Skipped when Compile Only is clicked)
-            if run_vm:
-                try:
-                    render_html_into(arch_placeholder, build_architecture_pipeline_html(results, source_code, active_stage=6))
-                    executor = Executor(target_code, symbol_table=analyzer.symbol_table)
-                    execution_result = executor.execute(runtime_inputs)
-                    results["execution_result"] = execution_result
-                    if execution_result.status == "failed" and execution_result.diagnostic:
-                        results["failed_stage"] = 6
-                        results["error_message"] = execution_result.error or str(execution_result.message)
-                        results["diagnostics"] = [execution_result.diagnostic]
-                except ExecutionError as err:
-                    results["failed_stage"] = 6
-                    results["error_message"] = str(err)
-                    results["diagnostics"] = [err.diagnostic]
-                    raise
-                except Exception as err:
-                    results["failed_stage"] = 6
-                    results["error_message"] = str(err)
-                    raise
-
-        except Exception:
-            pass
-
-    render_html_into(arch_placeholder, build_architecture_pipeline_html(results, source_code))
+    render_html_into(
+        arch_placeholder,
+        build_architecture_pipeline_html(
+            results,
+            source_code,
+            selected_stage_id=st.session_state.get("rf_selected_stage", "source"),
+        ),
+    )
     st.session_state["pipeline_results"] = results
     st.rerun()
+
+elif step_next_btn and pipeline_results is not None:
+    next_idx = _get_last_completed_stage(pipeline_results) + 1
+    if 0 <= next_idx <= 6 and _get_effective_failed_stage(pipeline_results) is None:
+        results = dict(pipeline_results)
+        results["mode"] = "step"
+        with st.spinner(f"Executing Stage 0{next_idx + 1} ({STAGE_NAMES[next_idx]})..."):
+            render_html_into(
+                arch_placeholder,
+                build_architecture_pipeline_html(
+                    results,
+                    results["source_code"],
+                    active_stage=next_idx,
+                    selected_stage_id=PIPELINE_STAGE_ORDER[next_idx + 1],
+                ),
+            )
+            _run_single_stage(next_idx, results, input_types, runtime_inputs)
+            st.session_state["rf_selected_stage"] = PIPELINE_STAGE_ORDER[next_idx + 1]
+        st.session_state["pipeline_results"] = results
+        st.rerun()
+
+# -------------------------------------------------------------
+# Clickable 9-Stage Selector Strip, Overview Strip & Detail Panel
+# -------------------------------------------------------------
+render_html(
+    """
+    <div class="rf-pipeline-selector-caption">
+        <span>SELECT ANY PIPELINE STAGE TO INSPECT ITS INPUTS, OUTPUTS &amp; DIAGNOSTICS</span>
+    </div>
+    """
+)
+sel_cols = st.columns(9)
+for col_obj, spec in zip(sel_cols, PIPELINE_STAGES):
+    s_id = spec["id"]
+    is_sel = s_id == selected_stage_id
+    _, _, pill_lbl, s_summary = _get_stage_status_meta(spec, pipeline_results, active_source_text)
+    with col_obj:
+        st.button(
+            f"{spec['icon']} {spec['short']}",
+            key=f"rf_stage_btn_{s_id}",
+            type="primary" if is_sel else "secondary",
+            width="stretch",
+            on_click=_select_stage_callback,
+            args=(s_id,),
+            help=f"{spec['badge']} — {spec['name']} ({s_summary})",
+        )
+
+# Compact Pipeline Overview Metrics
+cur_spec = PIPELINE_STAGE_BY_ID[selected_stage_id]
+cur_pos = PIPELINE_STAGE_ORDER.index(selected_stage_id)
+failed_count_val = 1 if failed_stage_idx is not None else 0
+if pipeline_results is None:
+    comp_overview_lbl = "IDLE"
+    exec_overview_lbl = "NOT RUN"
+elif failed_stage_idx is not None:
+    comp_overview_lbl = f"FAIL S0{failed_stage_idx + 1}" if failed_stage_idx < 6 else "PASSED"
+    exec_overview_lbl = "BLOCKED" if failed_stage_idx < 6 else "ERROR"
+elif step_in_progress_flag:
+    comp_overview_lbl = "PASSED" if last_completed_idx >= 5 else f"STEP {last_completed_idx + 1}/6"
+    exec_overview_lbl = "NOT RUN"
+elif compile_only_flag:
+    comp_overview_lbl = "PASSED (01–06)"
+    exec_overview_lbl = "PENDING RUN"
+else:
+    exec_r = pipeline_results.get("execution_result")
+    comp_overview_lbl = "PASSED (01–06)"
+    exec_overview_lbl = exec_r.status.upper() if exec_r else "DONE"
+
+render_html(
+    f"""
+    <div class="rf-overview-grid">
+        <div class="rf-overview-item">
+            <div class="rf-overview-label">Total Stages</div>
+            <div class="rf-overview-val">9 Nodes (7 Phases)</div>
+        </div>
+        <div class="rf-overview-item">
+            <div class="rf-overview-label">Completed</div>
+            <div class="rf-overview-val">{completed_kpi_stages} / 7</div>
+        </div>
+        <div class="rf-overview-item">
+            <div class="rf-overview-label">Failed Stages</div>
+            <div class="rf-overview-val">{failed_count_val}</div>
+        </div>
+        <div class="rf-overview-item">
+            <div class="rf-overview-label">Inspected Stage</div>
+            <div class="rf-overview-val" title="{html.escape(cur_spec['name'], quote=True)}">{html.escape(cur_spec['badge'])} • {html.escape(cur_spec['short'])}</div>
+        </div>
+        <div class="rf-overview-item">
+            <div class="rf-overview-label">Compile Status</div>
+            <div class="rf-overview-val">{html.escape(comp_overview_lbl)}</div>
+        </div>
+        <div class="rf-overview-item">
+            <div class="rf-overview-label">Execution Status</div>
+            <div class="rf-overview-val">{html.escape(exec_overview_lbl)}</div>
+        </div>
+    </div>
+    """
+)
+
+error_message = pipeline_results.get("error_message") if pipeline_results else None
+failed_stage = failed_stage_idx
+output_df_height = 420 if expand_output else 240
+
+
+def render_skipped(stage_idx: int) -> None:
+    blocker_idx = failed_stage_idx if failed_stage_idx is not None else 0
+    render_html(
+        f"""
+        <div class="rf-skipped-state">
+            <p style="color: var(--text-secondary); font-size: 0.86rem; margin: 0;">
+                ⚠️ <b>Stage Skipped:</b> <b>{html.escape(STAGE_NAMES[stage_idx])}</b> was not executed because <b>{html.escape(STAGE_NAMES[blocker_idx])}</b> encountered an error.
+            </p>
+        </div>
+        """
+    )
+
+
+def render_empty_stage(icon: str, title: str, description: str) -> None:
+    render_html(
+        f"""
+        <div class="rf-empty-state">
+            <div class="rf-empty-state-icon">{icon}</div>
+            <div>
+                <div class="rf-empty-state-title">{html.escape(title)}</div>
+                <div class="rf-empty-state-desc">{description}</div>
+            </div>
+        </div>
+        """
+    )
+
+
+def render_stage_header(stage_idx: int, badge_text: str = "PASS", is_error: bool = False) -> None:
+    pill_cls = "rf-pill-failed" if is_error else "rf-pill-passed"
+    render_html(
+        f"""
+        <div class="rf-stage-header">
+            <div class="rf-stage-title-wrap">
+                <span class="rf-stage-chip">STAGE 0{stage_idx + 1}</span>
+                <div>
+                    <h3 class="rf-stage-heading">{STAGE_ICONS[stage_idx]} {html.escape(STAGE_NAMES[stage_idx])}</h3>
+                    <p class="rf-stage-desc">{html.escape(STAGE_DESCRIPTIONS[stage_idx])}</p>
+                </div>
+            </div>
+            <div>
+                <span class="rf-arch-node-pill {pill_cls}">{html.escape(badge_text)}</span>
+            </div>
+        </div>
+        """
+    )
+
+
+# Dedicated IDE Stage Detail Inspector Panel
+def _render_stage_inspector(spec: Dict[str, Any]) -> None:
+    s_id = spec["id"]
+    c_idx = spec["compiler_idx"]
+    _, pill_cls, pill_text, status_summary = _get_stage_status_meta(
+        spec, pipeline_results, active_source_text
+    )
+    diag_list = pipeline_results.get("diagnostics", []) if pipeline_results else []
+    opt_warnings = pipeline_results.get("optimization_warnings", []) if pipeline_results else []
+    stage_has_failure = failed_stage_idx is not None and c_idx == failed_stage_idx
+    diag_suffix = ""
+    if stage_has_failure:
+        cnt = len(diag_list) if diag_list else 1
+        diag_suffix = f" • {cnt} Diagnostic(s)"
+
+    render_html(
+        f"""
+        <div class="rf-inspector-card">
+            <div class="rf-inspector-top">
+                <div>
+                    <div class="rf-inspector-title-row">
+                        <span class="rf-stage-chip">{html.escape(spec['badge'])} • {cur_pos + 1} OF 9</span>
+                        <h3 class="rf-inspector-title">{spec['icon']} {html.escape(spec['name'])}</h3>
+                        <span class="rf-arch-node-pill {pill_cls}"><span class="rf-pill-dot"></span>{html.escape(pill_text)}{html.escape(diag_suffix)}</span>
+                    </div>
+                    <p class="rf-inspector-purpose">{html.escape(spec['purpose'])}</p>
+                </div>
+                <div style="font-family: var(--font-mono); font-size: 0.74rem; color: var(--text-secondary);">
+                    Status: <b style="color: var(--text-primary);">{html.escape(status_summary)}</b>
+                </div>
+            </div>
+            <div class="rf-algo-box">
+                <div class="rf-algo-label">Algorithm &amp; Processing Mechanism</div>
+                <div>{html.escape(spec['algorithm'])}</div>
+            </div>
+        </div>
+        """
+    )
+
+    nav_prev_col, nav_mid_col, nav_next_col = st.columns([2.0, 6.0, 2.0])
+    with nav_prev_col:
+        st.button(
+            "← Previous Stage",
+            key="rf_inspector_prev_btn",
+            type="secondary",
+            disabled=(cur_pos == 0),
+            width="stretch",
+            on_click=_navigate_stage_callback,
+            args=(-1,),
+            help="Navigate to the previous pipeline stage.",
+        )
+    with nav_mid_col:
+        prev_lbl = PIPELINE_STAGES[cur_pos - 1]["name"] if cur_pos > 0 else "Start"
+        next_lbl = PIPELINE_STAGES[cur_pos + 1]["name"] if cur_pos < len(PIPELINE_STAGES) - 1 else "End"
+        st.caption(f"Stage {cur_pos + 1} of 9  •  Previous: {prev_lbl}  •  Next: {next_lbl}")
+    with nav_next_col:
+        st.button(
+            "Next Stage →",
+            key="rf_inspector_next_btn",
+            type="secondary",
+            disabled=(cur_pos >= len(PIPELINE_STAGES) - 1),
+            width="stretch",
+            on_click=_navigate_stage_callback,
+            args=(1,),
+            help="Navigate to the next pipeline stage.",
+        )
+
+    io_in_col, io_out_col = st.columns(2)
+
+    if s_id == "source":
+        with io_in_col:
+            render_html('<div class="rf-io-header">Stage Input • Editor &amp; Environment Config</div>')
+            st.markdown(f"- **Active Program:** `{active_file_label}`\n- **Source Size:** `{source_lines_count}` lines, `{len(active_source_text)}` chars\n- **External Types Declared:** `{len(input_types)}`\n- **Runtime Values Supplied:** `{len(runtime_inputs)}`")
+            if input_types:
+                st.code("\n".join(f"{k}: {v}" for k, v in input_types.items()), language="text")
+        with io_out_col:
+            render_html('<div class="rf-io-header">Stage Output • Source Text Passed to Lexer</div>')
+            if active_source_text.strip():
+                st.code(active_source_text, language="text")
+            else:
+                render_empty_stage("📄", "Empty Source Buffer", "Type or select an example RuleFlow program in the editor above.")
+
+    elif s_id == "lexer":
+        with io_in_col:
+            render_html('<div class="rf-io-header">Stage Input • Raw Source Stream</div>')
+            st.code(active_source_text if active_source_text.strip() else "// Empty source", language="text")
+        with io_out_col:
+            render_html('<div class="rf-io-header">Stage Output • Emitted Token Stream</div>')
+            if pipeline_results is None:
+                render_empty_stage("🔤", "No Token Output Available", "Click Run Compiler Pipeline, Compile Only, or Start Step-by-Step to inspect emitted tokens.")
+            elif pipeline_results.get("tokens") is not None:
+                toks = pipeline_results["tokens"]
+                st.caption(f"Emitted {len(toks)} token(s) across {len(set(t.type for t in toks))} distinct token type(s).")
+                st.dataframe(format_tokens_for_display(toks), width="stretch", height=220)
+            elif stage_has_failure:
+                st.error(f"Lexical Analysis failed: {error_message}")
+            else:
+                render_empty_stage("🔤", "Tokens Not Produced", "Lexer stage has not produced tokens yet.")
+
+    elif s_id == "parser":
+        with io_in_col:
+            render_html('<div class="rf-io-header">Stage Input • Token Stream</div>')
+            if pipeline_results and pipeline_results.get("tokens") is not None:
+                toks = pipeline_results["tokens"]
+                st.caption(f"Received {len(toks)} tokens from Lexical Analysis.")
+                st.code("\n".join(repr(t) for t in toks[:30]) + ("\n..." if len(toks) > 30 else ""), language="text")
+            else:
+                render_empty_stage("🌳", "Token Input Unavailable", "Stage 01 (Lexical Analysis) must complete before parsing tokens into an AST.")
+        with io_out_col:
+            render_html('<div class="rf-io-header">Stage Output • Abstract Syntax Tree (AST)</div>')
+            if pipeline_results is None or (failed_stage_idx is None and last_completed_idx < 1):
+                render_empty_stage("🌳", "AST Not Built Yet", "Run or step through Stage 02 (Syntax Analysis) to inspect the AST.")
+            elif failed_stage_idx is not None and failed_stage_idx < 1:
+                render_skipped(1)
+            elif stage_has_failure:
+                st.error(f"Syntax Analysis failed: {error_message}")
+            elif pipeline_results.get("ast") is not None:
+                st.caption(f"AST Root: `{type(pipeline_results['ast']).__name__}` • Total Nodes: `{ast_nodes_count}`")
+                st.code(pipeline_results["ast"].pretty(), language="text")
+
+    elif s_id == "semantic":
+        with io_in_col:
+            render_html('<div class="rf-io-header">Stage Input • AST &amp; Input Type Declarations</div>')
+            if pipeline_results and pipeline_results.get("ast") is not None:
+                st.caption(f"Received AST with {ast_nodes_count} nodes and {len(input_types)} declared external type(s).")
+                st.code(pipeline_results["ast"].pretty(), language="text")
+            else:
+                render_empty_stage("🛡️", "AST Input Unavailable", "Stage 02 (Syntax Analysis) must succeed before semantic type checking runs.")
+        with io_out_col:
+            render_html('<div class="rf-io-header">Stage Output • Scoped Symbol Tables</div>')
+            if pipeline_results is None or (failed_stage_idx is None and last_completed_idx < 2):
+                render_empty_stage("🛡️", "Symbol Tables Not Generated", "Run or step through Stage 03 (Semantic Analysis) to inspect scopes and types.")
+            elif failed_stage_idx is not None and failed_stage_idx < 2:
+                render_skipped(2)
+            elif stage_has_failure:
+                st.error(f"Semantic Analysis failed: {error_message}")
+            else:
+                sym_tables = pipeline_results.get("symbol_tables", {})
+                if sym_tables:
+                    scope_keys = list(sym_tables.keys())
+                    chosen_scope = st.selectbox("Inspect Scope", options=scope_keys, key="rf_inspector_scope") if len(scope_keys) > 1 else scope_keys[0]
+                    tbl_rows = list(sym_tables[chosen_scope].values())
+                    if tbl_rows:
+                        st.dataframe(tbl_rows, width="stretch", height=220)
+                    else:
+                        st.info(f"Scope `{chosen_scope}` has no symbol entries.")
+                else:
+                    render_empty_stage("🛡️", "Empty Symbol Table", "No symbols recorded for this program.")
+
+    elif s_id == "ir":
+        with io_in_col:
+            render_html('<div class="rf-io-header">Stage Input • Verified AST &amp; Scopes</div>')
+            if pipeline_results and pipeline_results.get("ast") is not None and (failed_stage_idx is None or failed_stage_idx > 2) and last_completed_idx >= 2:
+                st.caption(f"Verified `{ast_nodes_count}` AST nodes across `{len(pipeline_results.get('symbol_tables', {}))}` scope(s).")
+                st.code(pipeline_results["ast"].pretty(), language="text")
+            else:
+                render_empty_stage("⚙️", "Verified AST Unavailable", "Stages 01–03 must succeed before Three-Address Code generation.")
+        with io_out_col:
+            render_html('<div class="rf-io-header">Stage Output • Raw Three-Address Code (TAC)</div>')
+            if pipeline_results is None or (failed_stage_idx is None and last_completed_idx < 3):
+                render_empty_stage("⚙️", "IR Not Generated Yet", "Run or step through Stage 04 to view linear Three-Address Code.")
+            elif failed_stage_idx is not None and failed_stage_idx < 3:
+                render_skipped(3)
+            elif stage_has_failure:
+                st.error(f"IR Generation failed: {error_message}")
+            elif pipeline_results.get("ir_instructions") is not None:
+                ir_insts = pipeline_results["ir_instructions"]
+                st.caption(f"Emitted {len(ir_insts)} linear TAC instructions.")
+                st.code("\n".join(str(i) for i in ir_insts) if ir_insts else "// No TAC instructions emitted", language="text")
+
+    elif s_id == "optimizer":
+        with io_in_col:
+            render_html('<div class="rf-io-header">Stage Input • Original Unoptimized TAC</div>')
+            if pipeline_results and pipeline_results.get("ir_instructions") is not None and (failed_stage_idx is None or failed_stage_idx > 3) and last_completed_idx >= 3:
+                raw_ir = pipeline_results["ir_instructions"]
+                st.caption(f"{len(raw_ir)} original TAC instruction(s).")
+                st.code("\n".join(str(i) for i in raw_ir) if raw_ir else "// Empty IR stream", language="text")
+            else:
+                render_empty_stage("⚡", "Original TAC Unavailable", "Stage 04 (IR Generation) must complete first.")
+        with io_out_col:
+            render_html('<div class="rf-io-header">Stage Output • Optimized TAC &amp; Pass Log</div>')
+            if pipeline_results is None or (failed_stage_idx is None and last_completed_idx < 4):
+                render_empty_stage("⚡", "Optimized IR Not Available", "Run or step through Stage 05 (Code Optimization) to compare instructions.")
+            elif failed_stage_idx is not None and failed_stage_idx < 4:
+                render_skipped(4)
+            elif stage_has_failure:
+                st.error(f"Optimization failed: {error_message}")
+            elif pipeline_results.get("optimized_ir") is not None:
+                opt_ir = pipeline_results["optimized_ir"]
+                log_items = pipeline_results.get("optimization_log", [])
+                st.caption(f"{len(opt_ir)} optimized instruction(s) • {len(log_items)} rewrite transformation(s).")
+                st.code("\n".join(str(i) for i in opt_ir) if opt_ir else "// Empty optimized IR stream", language="text")
+                if log_items:
+                    with st.expander(f"Applied Optimization Passes ({len(log_items)})"):
+                        st.code("\n".join(log_items), language="text")
+
+    elif s_id == "codegen":
+        with io_in_col:
+            render_html('<div class="rf-io-header">Stage Input • Optimized TAC Stream</div>')
+            if pipeline_results and pipeline_results.get("optimized_ir") is not None and (failed_stage_idx is None or failed_stage_idx > 4) and last_completed_idx >= 4:
+                opt_ir = pipeline_results["optimized_ir"]
+                st.caption(f"Received {len(opt_ir)} optimized TAC instruction(s).")
+                st.code("\n".join(str(i) for i in opt_ir) if opt_ir else "// Empty optimized IR", language="text")
+            else:
+                render_empty_stage("📦", "Optimized IR Unavailable", "Stage 05 (Code Optimization) must complete before Code Generation.")
+        with io_out_col:
+            render_html('<div class="rf-io-header">Stage Output • Executable Target Code</div>')
+            if pipeline_results is None or (failed_stage_idx is None and last_completed_idx < 5):
+                render_empty_stage("📦", "Target Code Not Generated", "Run compilation or step through Stage 06 to emit target instructions.")
+            elif failed_stage_idx is not None and failed_stage_idx < 5:
+                render_skipped(5)
+            elif stage_has_failure:
+                st.error(f"Code Generation failed: {error_message}")
+            elif pipeline_results.get("target_code") is not None:
+                tgt = pipeline_results["target_code"]
+                st.caption(f"Emitted {len(tgt)} executable VM instruction(s).")
+                st.code("\n".join(str(i) for i in tgt) if tgt else "// Empty target stream (no executable rules)", language="text")
+
+    elif s_id == "execution":
+        with io_in_col:
+            render_html('<div class="rf-io-header">Stage Input • Target Code &amp; Runtime Inputs</div>')
+            if pipeline_results and pipeline_results.get("target_code") is not None and (failed_stage_idx is None or failed_stage_idx > 5) and last_completed_idx >= 5:
+                tgt = pipeline_results["target_code"]
+                st.caption(f"{len(tgt)} executable instruction(s) • {len(runtime_inputs)} injected variable(s).")
+                st.code("\n".join(str(i) for i in tgt) if tgt else "// No executable target instructions", language="text")
+                if runtime_inputs:
+                    st.code("\n".join(f"{k} = {repr(v)}" for k, v in runtime_inputs.items()), language="text")
+            else:
+                render_empty_stage("🚀", "Target Code Unavailable", "Stage 06 (Code Generation) must succeed before VM execution.")
+        with io_out_col:
+            render_html('<div class="rf-io-header">Stage Output • VM Trace &amp; Step Metrics</div>')
+            if pipeline_results is None or (failed_stage_idx is None and last_completed_idx < 6 and pipeline_results.get("execution_result") is None):
+                render_empty_stage("🚀", "VM Not Executed Yet", "Click Run Compiler Pipeline or step into Stage 07 to run target code on the VM.")
+            elif failed_stage_idx is not None and failed_stage_idx < 6:
+                render_skipped(6)
+            elif pipeline_results.get("execution_result") is not None:
+                ex = pipeline_results["execution_result"]
+                if ex.status in ("success", "ready"):
+                    st.caption(f"VM Status: `{ex.status.upper()}` • Steps Executed: `{ex.steps}`")
+                    trace_lines = ex.trace or ["[No instruction steps logged]"]
+                    st.code("\n".join(str(line) for line in trace_lines), language="text")
+                else:
+                    st.error(f"Runtime Execution failed: {ex.error or ex.message}")
+            elif stage_has_failure:
+                st.error(f"Runtime Execution failed: {error_message}")
+
+    elif s_id == "output":
+        with io_in_col:
+            render_html('<div class="rf-io-header">Stage Input • VM Execution Snapshot</div>')
+            if pipeline_results and pipeline_results.get("execution_result") is not None:
+                ex = pipeline_results["execution_result"]
+                st.caption(f"VM status `{ex.status.upper()}` after `{ex.steps}` step(s).")
+                if ex.environment:
+                    st.json({k: str(v) for k, v in ex.environment.items()})
+                else:
+                    st.info("Runtime environment is empty.")
+            elif failed_stage_idx is not None:
+                render_empty_stage("📊", "Execution Blocked Upstream", f"Output cannot be produced because Stage 0{failed_stage_idx + 1} ({STAGE_NAMES[failed_stage_idx]}) failed.")
+            else:
+                render_empty_stage("📊", "Awaiting VM Completion", "Final Output becomes available once Stage 07 (Rule Execution) completes.")
+        with io_out_col:
+            render_html('<div class="rf-io-header">Stage Output • Evaluated Final Output Variables</div>')
+            if pipeline_results is None or (failed_stage_idx is None and pipeline_results.get("execution_result") is None):
+                render_empty_stage("📊", "Final Output Unavailable", "Run full execution or complete Step-by-Step through Stage 07 to inspect final results.")
+            elif failed_stage_idx is not None:
+                render_empty_stage("⛔", "Final Output Blocked", f"Blocked due to failure in Stage 0{failed_stage_idx + 1} ({STAGE_NAMES[failed_stage_idx]}).")
+            else:
+                ex = pipeline_results["execution_result"]
+                if ex.status == "success" and ex.outputs:
+                    out_rows = [
+                        {"Variable": k, "Value": str(v), "Type": type(v).__name__}
+                        for k, v in ex.outputs.items()
+                    ]
+                    st.dataframe(out_rows, width="stretch", height=min(240, max(120, len(out_rows) * 38 + 42)))
+                elif ex.status == "ready":
+                    st.info("Program verified cleanly (READY), with zero executable rules.")
+                elif ex.status == "success":
+                    st.info("Execution succeeded with zero user-visible output variables.")
+                else:
+                    st.error(f"Execution failed: {ex.error or ex.message}")
+
+    # Stage-Specific Diagnostics inside Inspector
+    if stage_has_failure:
+        render_html('<div class="rf-io-header" style="margin-top: 0.65rem;">Stage Diagnostics &amp; Suggestions</div>')
+        if diag_list:
+            for d_idx, diag in enumerate(diag_list, start=1):
+                line_s = f"Line {diag.line}" if diag.line is not None else "Line ?"
+                col_s = f"Col {diag.column}" if diag.column is not None else "Col ?"
+                cat_s = diag.category.value if diag.category else "Compiler Diagnostic"
+                sug_s = html.escape(str(diag.suggestion)) if diag.suggestion else ""
+                render_html(
+                    f"""
+                    <div class="rf-diag-card">
+                        <div class="rf-diag-header">
+                            <span class="rf-diag-code">[{html.escape(str(diag.code))}]</span>
+                            <span class="rf-diag-loc">{html.escape(str(cat_s))} • {html.escape(line_s)}, {html.escape(col_s)} • {html.escape(str(diag.severity.value))}</span>
+                        </div>
+                        <div class="rf-diag-msg">{html.escape(str(diag.message))}</div>
+                        {"<div class='rf-diag-suggestion'>💡 <b>Suggestion:</b> " + sug_s + "</div>" if sug_s else ""}
+                    </div>
+                    """
+                )
+        else:
+            st.error(error_message or f"Stage {spec['name']} encountered an error.")
+    elif s_id == "optimizer" and opt_warnings:
+        render_html('<div class="rf-io-header" style="margin-top: 0.65rem;">Optimizer Warnings</div>')
+        for w in opt_warnings:
+            st.warning(f"[{w.code}] Line {w.line or '?'} — {w.message}")
+
+
+_render_stage_inspector(cur_spec)
 
 # -------------------------------------------------------------
 # Diagnostics Panel
@@ -2882,7 +3766,7 @@ if failed_stage is not None or diagnostics:
         with st.expander(f"🔍 Source Context & Caret Highlight ([{diag.code}] #{idx})", expanded=True):
             st.code(caret_text, language="text")
 
-elif pipeline_results is not None and failed_stage is None:
+elif pipeline_results is not None and failed_stage is None and not step_in_progress_flag:
     opt_warnings = pipeline_results.get("optimization_warnings", [])
     warn_suffix = f" • {len(opt_warnings)} Optimization Notice(s)" if opt_warnings else ""
     render_html(
@@ -2910,10 +3794,14 @@ def get_tab_title(stage_idx: int, icon: str, short_name: str) -> str:
             status_suffix = "✕"
         else:
             status_suffix = "—"
+    elif stage_idx <= last_completed_idx:
+        status_suffix = "✓"
     elif compile_only_flag and stage_idx == 6:
         status_suffix = "○"
+    elif step_in_progress_flag:
+        status_suffix = "◷" if stage_idx == last_completed_idx + 1 else "○"
     else:
-        status_suffix = "✓"
+        status_suffix = "○"
     return f"{icon} 0{stage_idx + 1}. {short_name}  {status_suffix}"
 
 
@@ -2928,55 +3816,6 @@ tab_labels = [
 ]
 
 tabs = st.tabs(tab_labels)
-
-
-def render_skipped(stage_idx: int) -> None:
-    render_html(
-        f"""
-        <div class="rf-skipped-state">
-            <p style="color: var(--text-secondary); font-size: 0.86rem; margin: 0;">
-                ⚠️ <b>Stage Skipped:</b> <b>{html.escape(STAGE_NAMES[stage_idx])}</b> was not executed because <b>{html.escape(STAGE_NAMES[failed_stage])}</b> encountered an error.
-            </p>
-        </div>
-        """
-    )
-
-
-output_df_height = 420 if expand_output else 240
-
-
-def render_empty_stage(icon: str, title: str, description: str) -> None:
-    render_html(
-        f"""
-        <div class="rf-empty-state">
-            <div class="rf-empty-state-icon">{icon}</div>
-            <div>
-                <div class="rf-empty-state-title">{html.escape(title)}</div>
-                <div class="rf-empty-state-desc">{description}</div>
-            </div>
-        </div>
-        """
-    )
-
-
-def render_stage_header(stage_idx: int, badge_text: str = "PASS", is_error: bool = False) -> None:
-    pill_cls = "rf-pill-failed" if is_error else "rf-pill-passed"
-    render_html(
-        f"""
-        <div class="rf-stage-header">
-            <div class="rf-stage-title-wrap">
-                <span class="rf-stage-chip">STAGE 0{stage_idx + 1}</span>
-                <div>
-                    <h3 class="rf-stage-heading">{STAGE_ICONS[stage_idx]} {html.escape(STAGE_NAMES[stage_idx])}</h3>
-                    <p class="rf-stage-desc">{html.escape(STAGE_DESCRIPTIONS[stage_idx])}</p>
-                </div>
-            </div>
-            <div>
-                <span class="rf-arch-node-pill {pill_cls}">{html.escape(badge_text)}</span>
-            </div>
-        </div>
-        """
-    )
 
 
 # Tab 1: Lexical Analysis
@@ -3048,6 +3887,13 @@ with tabs[1]:
 
         with st.expander("View Complete Abstract Syntax Tree (JSON Serialization)"):
             st.json(ast.to_dict())
+    else:
+        render_stage_header(1, badge_text="PENDING")
+        render_empty_stage(
+            "🌳",
+            "Stage Not Reached Yet in Step-by-Step Mode",
+            "Click Step Next Stage above to parse tokens into an Abstract Syntax Tree.",
+        )
 
 # Tab 3: Semantic Analysis & Type Checking
 with tabs[2]:
@@ -3063,6 +3909,13 @@ with tabs[2]:
     elif failed_stage is not None and failed_stage == 2:
         render_stage_header(2, badge_text="FAILED", is_error=True)
         st.error(f"Semantic validation error encountered:\n\n{error_message}")
+    elif last_completed_idx < 2:
+        render_stage_header(2, badge_text="PENDING")
+        render_empty_stage(
+            "🛡️",
+            "Stage Not Reached Yet in Step-by-Step Mode",
+            "Click Step Next Stage above to run Semantic Analysis once Lexer and Parser succeed.",
+        )
     else:
         symbol_tables = pipeline_results.get("symbol_tables", {})
         render_stage_header(2, badge_text="TYPES VALIDATED")
@@ -3132,6 +3985,13 @@ with tabs[3]:
 
         with st.expander("View Structured Instruction Table"):
             st.dataframe([inst.to_dict() for inst in ir_instructions], width="stretch", height=output_df_height)
+    else:
+        render_stage_header(3, badge_text="PENDING")
+        render_empty_stage(
+            "⚙️",
+            "Stage Not Reached Yet in Step-by-Step Mode",
+            "Click Step Next Stage above after Semantic Analysis completes.",
+        )
 
 # Tab 5: Code Optimization
 with tabs[4]:
@@ -3207,6 +4067,13 @@ with tabs[4]:
 
         with st.expander("View Optimized Instruction Breakdown Table"):
             st.dataframe([inst.to_dict() for inst in optimized_ir], width="stretch", height=output_df_height)
+    else:
+        render_stage_header(4, badge_text="PENDING")
+        render_empty_stage(
+            "⚡",
+            "Stage Not Reached Yet in Step-by-Step Mode",
+            "Click Step Next Stage above after IR Generation completes.",
+        )
 
 # Tab 6: Target Code Generation
 with tabs[5]:
@@ -3231,6 +4098,13 @@ with tabs[5]:
 
         with st.expander("View Disassembled Target Instruction Details"):
             st.dataframe([inst.to_dict() for inst in target_code], width="stretch", height=output_df_height)
+    else:
+        render_stage_header(5, badge_text="PENDING")
+        render_empty_stage(
+            "📦",
+            "Stage Not Reached Yet in Step-by-Step Mode",
+            "Click Step Next Stage above after Code Optimization completes.",
+        )
 
 # Tab 7: Execution Engine / Runtime VM
 with tabs[6]:
@@ -3248,11 +4122,18 @@ with tabs[6]:
         st.error(f"Runtime execution error:\n\n{error_message}")
     elif pipeline_results.get("execution_result") is None:
         render_stage_header(6, badge_text="PENDING EXECUTION")
-        render_empty_stage(
-            "◷",
-            "Compiled Successfully — Virtual Machine Not Executed",
-            "Stages 01–06 passed via <b>Compile Only</b>. Click <b>⚡ Run Compiler Pipeline</b> to dispatch target code on the RuleFlow TAC VM with your sidebar runtime inputs.",
-        )
+        if step_in_progress_flag:
+            render_empty_stage(
+                "◷",
+                "Stage Not Reached Yet in Step-by-Step Mode",
+                "Proceed through earlier stages via Step Next Stage to dispatch compiled target instructions on the RuleFlow VM.",
+            )
+        else:
+            render_empty_stage(
+                "◷",
+                "Compiled Successfully — Virtual Machine Not Executed",
+                "Stages 01–06 passed via <b>Compile Only</b>. Click <b>⚡ Run Compiler Pipeline</b> to dispatch target code on the RuleFlow TAC VM with your sidebar runtime inputs.",
+            )
     else:
         execution_result = pipeline_results["execution_result"]
         render_stage_header(6, badge_text=f"STATUS: {execution_result.status.upper()}")
