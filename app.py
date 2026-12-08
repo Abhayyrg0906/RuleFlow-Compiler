@@ -4,6 +4,7 @@ A modern, professional dark IDE-inspired interface for the RuleFlow Compiler,
 showcasing the complete 7-stage compilation pipeline from lexical analysis to VM execution.
 """
 
+import html
 from pathlib import Path
 import textwrap
 from typing import Dict, Any, List, Optional
@@ -36,10 +37,19 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+def clean_html_markup(html_str: str) -> str:
+    """Strip indentation and blank lines so CommonMark never creates code blocks."""
+    return "\n".join(line.strip() for line in html_str.splitlines() if line.strip())
+
+
 def render_html(html_str: str) -> None:
     """Render HTML safely without markdown indentation issues."""
-    cleaned = "\n".join(line.strip() for line in html_str.splitlines() if line.strip())
-    st.markdown(cleaned, unsafe_allow_html=True)
+    st.markdown(clean_html_markup(html_str), unsafe_allow_html=True)
+
+
+def render_html_into(container: Any, html_str: str) -> None:
+    """Render HTML safely into a specific Streamlit container or st.empty placeholder."""
+    container.markdown(clean_html_markup(html_str), unsafe_allow_html=True)
 
 
 # -------------------------------------------------------------
@@ -194,103 +204,586 @@ CUSTOM_CSS = """
     border-color: var(--accent-blue);
 }
 
-/* 9-Node Connected Architecture Visualization Ribbon */
+/* 9-Node Connected Compiler Architecture Pipeline (Glassmorphism Edition) */
+@keyframes rf-node-pulse {
+    0%, 100% {
+        box-shadow: 0 0 14px rgba(56, 189, 248, 0.28), inset 0 1px 0 rgba(56, 189, 248, 0.35);
+    }
+    50% {
+        box-shadow: 0 0 24px rgba(56, 189, 248, 0.55), inset 0 1px 0 rgba(125, 211, 252, 0.65);
+    }
+}
+
+@keyframes rf-beam-flow {
+    0% {
+        transform: translateX(-100%);
+    }
+    100% {
+        transform: translateX(220%);
+    }
+}
+
+@keyframes rf-beam-flow-vertical {
+    0% {
+        transform: translateY(-100%);
+    }
+    100% {
+        transform: translateY(220%);
+    }
+}
+
+@keyframes rf-dot-blink {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.8); }
+}
+
 .rf-arch-wrapper {
-    background: #0d1322;
-    border: 1px solid var(--border-subtle);
-    border-radius: 10px;
-    padding: 0.75rem 0.85rem;
-    margin-bottom: 0.85rem;
+    background:
+        radial-gradient(circle at 12% 0%, rgba(59, 130, 246, 0.12), transparent 42%),
+        radial-gradient(circle at 88% 100%, rgba(139, 92, 246, 0.11), transparent 44%),
+        linear-gradient(180deg, rgba(15, 23, 42, 0.92) 0%, rgba(9, 13, 24, 0.97) 100%);
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    border-radius: 14px;
+    padding: 0.95rem 1.05rem 0.9rem 1.05rem;
+    margin-bottom: 0.95rem;
+    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .rf-arch-title-bar {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 0.6rem;
-    font-size: 0.74rem;
-    font-weight: 700;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-bottom: 0.85rem;
+    padding-bottom: 0.6rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.rf-arch-heading-group {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+}
+
+.rf-arch-title-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #38bdf8;
+    box-shadow: 0 0 8px rgba(56, 189, 248, 0.8);
+}
+
+.rf-arch-title-dot.running {
+    animation: rf-dot-blink 1s ease-in-out infinite;
+}
+
+.rf-arch-title-dot.passed {
+    background: #10b981;
+    box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);
+}
+
+.rf-arch-title-dot.failed {
+    background: #f43f5e;
+    box-shadow: 0 0 8px rgba(244, 63, 94, 0.7);
+}
+
+.rf-arch-title-text {
+    font-size: 0.76rem;
+    font-weight: 800;
     text-transform: uppercase;
-    letter-spacing: 0.8px;
-    color: var(--text-muted);
+    letter-spacing: 1px;
+    color: #e2e8f0;
+}
+
+.rf-arch-subtitle-chip {
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: #94a3b8;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    padding: 0.14rem 0.5rem;
+    border-radius: 999px;
+}
+
+.rf-arch-telemetry {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+    font-size: 0.72rem;
+}
+
+.rf-telemetry-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.2rem 0.55rem;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    color: #cbd5e1;
+    font-weight: 600;
+}
+
+.rf-telemetry-label {
+    color: #64748b;
+    font-weight: 600;
+    text-transform: uppercase;
+    font-size: 0.64rem;
+    letter-spacing: 0.4px;
+}
+
+.rf-telemetry-val {
+    color: #f8fafc;
+    font-weight: 700;
 }
 
 .rf-arch-pipeline {
     display: flex;
-    align-items: center;
+    align-items: stretch;
     justify-content: space-between;
-    gap: 0.25rem;
+    gap: 0;
     overflow-x: auto;
-    padding-bottom: 0.2rem;
+    padding: 0.35rem 0.15rem 0.55rem 0.15rem;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(100, 116, 139, 0.4) transparent;
+}
+
+.rf-arch-pipeline::-webkit-scrollbar {
+    height: 6px;
+}
+
+.rf-arch-pipeline::-webkit-scrollbar-track {
+    background: rgba(15, 23, 42, 0.4);
+    border-radius: 999px;
+}
+
+.rf-arch-pipeline::-webkit-scrollbar-thumb {
+    background: rgba(100, 116, 139, 0.45);
+    border-radius: 999px;
 }
 
 .rf-arch-node {
-    flex: 1 1 0;
-    min-width: 95px;
-    background: var(--bg-card);
-    border: 1px solid var(--border-subtle);
-    border-radius: 7px;
-    padding: 0.45rem 0.35rem;
+    flex: 1 0 112px;
+    min-width: 112px;
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(165deg, rgba(30, 41, 59, 0.52) 0%, rgba(15, 23, 42, 0.82) 100%);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(148, 163, 184, 0.15);
+    border-radius: 12px;
+    padding: 0.72rem 0.5rem 0.62rem 0.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
     text-align: center;
-    transition: all 0.2s ease;
+    cursor: default;
+    box-shadow: 0 4px 14px rgba(2, 6, 23, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease, background 0.22s ease;
+}
+
+.rf-arch-node::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 14%;
+    right: 14%;
+    height: 2px;
+    border-radius: 0 0 4px 4px;
+    background: rgba(148, 163, 184, 0.25);
+    transition: background 0.22s ease, left 0.22s ease, right 0.22s ease;
+}
+
+.rf-arch-node:hover {
+    transform: translateY(-3px);
+    border-color: rgba(56, 189, 248, 0.52);
+    box-shadow: 0 10px 24px rgba(2, 6, 23, 0.55), 0 0 16px rgba(56, 189, 248, 0.16);
+}
+
+.rf-arch-node:hover::before {
+    left: 6%;
+    right: 6%;
 }
 
 .rf-arch-node.state-passed {
-    border-color: rgba(16, 185, 129, 0.4);
-    background: linear-gradient(180deg, rgba(16, 185, 129, 0.08) 0%, rgba(17, 24, 39, 0.9) 100%);
+    border-color: rgba(16, 185, 129, 0.45);
+    background: linear-gradient(165deg, rgba(16, 185, 129, 0.13) 0%, rgba(15, 23, 42, 0.88) 100%);
+    box-shadow: 0 4px 16px rgba(16, 185, 129, 0.12), inset 0 1px 0 rgba(52, 211, 153, 0.22);
+}
+
+.rf-arch-node.state-passed::before {
+    background: linear-gradient(90deg, #10b981, #06b6d4);
+}
+
+.rf-arch-node.state-passed:hover {
+    border-color: rgba(52, 211, 153, 0.78);
+    box-shadow: 0 10px 24px rgba(2, 6, 23, 0.55), 0 0 18px rgba(16, 185, 129, 0.24);
+}
+
+.rf-arch-node.state-running,
+.rf-arch-node.state-active {
+    border-color: rgba(56, 189, 248, 0.82) !important;
+    background: linear-gradient(165deg, rgba(56, 189, 248, 0.2) 0%, rgba(30, 41, 59, 0.9) 100%);
+    animation: rf-node-pulse 1.25s ease-in-out infinite;
+}
+
+.rf-arch-node.state-running::before,
+.rf-arch-node.state-active::before {
+    left: 0;
+    right: 0;
+    background: linear-gradient(90deg, #3b82f6, #38bdf8, #a855f7);
 }
 
 .rf-arch-node.state-failed {
-    border-color: rgba(244, 63, 94, 0.5);
-    background: linear-gradient(180deg, rgba(244, 63, 94, 0.12) 0%, rgba(17, 24, 39, 0.9) 100%);
-    box-shadow: 0 0 10px rgba(244, 63, 94, 0.3);
+    border-color: rgba(244, 63, 94, 0.65);
+    background: linear-gradient(165deg, rgba(244, 63, 94, 0.16) 0%, rgba(15, 23, 42, 0.9) 100%);
+    box-shadow: 0 4px 18px rgba(244, 63, 94, 0.24), inset 0 1px 0 rgba(251, 113, 133, 0.25);
+}
+
+.rf-arch-node.state-failed::before {
+    background: linear-gradient(90deg, #f43f5e, #fb7185);
 }
 
 .rf-arch-node.state-skipped {
-    opacity: 0.45;
+    opacity: 0.46;
+    border-style: dashed;
+    border-color: rgba(100, 116, 139, 0.28);
+    background: rgba(15, 23, 42, 0.55);
 }
 
-.rf-arch-node.state-active {
-    border-color: #38bdf8 !important;
-    box-shadow: 0 0 10px rgba(56, 189, 248, 0.3);
+.rf-arch-node.state-pending {
+    border-color: rgba(148, 163, 184, 0.16);
+}
+
+.rf-arch-icon-wrap {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(148, 163, 184, 0.08);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    color: #94a3b8;
+    transition: all 0.22s ease;
+}
+
+.rf-arch-node.state-passed .rf-arch-icon-wrap {
+    background: rgba(16, 185, 129, 0.14);
+    border-color: rgba(16, 185, 129, 0.35);
+    color: #34d399;
+}
+
+.rf-arch-node.state-running .rf-arch-icon-wrap,
+.rf-arch-node.state-active .rf-arch-icon-wrap {
+    background: rgba(56, 189, 248, 0.2);
+    border-color: rgba(56, 189, 248, 0.55);
+    color: #38bdf8;
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
+}
+
+.rf-arch-node.state-failed .rf-arch-icon-wrap {
+    background: rgba(244, 63, 94, 0.16);
+    border-color: rgba(244, 63, 94, 0.42);
+    color: #fb7185;
 }
 
 .rf-arch-node-num {
-    font-size: 0.62rem;
-    font-weight: 700;
-    color: var(--text-muted);
+    font-size: 0.6rem;
+    font-weight: 800;
+    color: #64748b;
     text-transform: uppercase;
-    letter-spacing: 0.4px;
+    letter-spacing: 0.75px;
+    line-height: 1;
+}
+
+.rf-arch-node.state-running .rf-arch-node-num {
+    color: #38bdf8;
 }
 
 .rf-arch-node-name {
-    font-size: 0.72rem;
-    font-weight: 600;
-    color: var(--text-primary);
-    margin: 0.15rem 0;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #f8fafc;
+    line-height: 1.2;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    max-width: 100%;
+}
+
+.rf-arch-node-desc {
+    font-size: 0.65rem;
+    font-weight: 500;
+    color: #94a3b8;
+    line-height: 1.25;
+    min-height: 1.6em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: color 0.2s ease;
+}
+
+.rf-arch-node:hover .rf-arch-node-desc {
+    color: #cbd5e1;
 }
 
 .rf-arch-node-pill {
-    font-size: 0.62rem;
+    font-size: 0.61rem;
     font-weight: 700;
-    padding: 0.1rem 0.35rem;
-    border-radius: 4px;
-    display: inline-block;
+    padding: 0.14rem 0.46rem;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    letter-spacing: 0.3px;
+    border: 1px solid transparent;
 }
 
-.rf-arch-arrow {
-    color: #475569;
-    font-size: 0.85rem;
-    font-weight: 700;
-    user-select: none;
-    padding: 0 0.1rem;
+.rf-pill-passed {
+    background: rgba(16, 185, 129, 0.18);
+    color: #34d399;
+    border-color: rgba(16, 185, 129, 0.35);
 }
 
-.rf-arch-arrow.active {
+.rf-pill-running {
+    background: rgba(56, 189, 248, 0.2);
     color: #38bdf8;
+    border-color: rgba(56, 189, 248, 0.45);
+}
+
+.rf-pill-failed {
+    background: rgba(244, 63, 94, 0.2);
+    color: #fb7185;
+    border-color: rgba(244, 63, 94, 0.42);
+}
+
+.rf-pill-pending {
+    background: rgba(100, 116, 139, 0.16);
+    color: #94a3b8;
+    border-color: rgba(148, 163, 184, 0.2);
+}
+
+.rf-pill-skipped {
+    background: rgba(71, 85, 105, 0.22);
+    color: #64748b;
+    border-color: rgba(100, 116, 139, 0.18);
+}
+
+.rf-pill-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.rf-arch-node.state-running .rf-pill-dot {
+    animation: rf-dot-blink 0.9s ease-in-out infinite;
+}
+
+/* Gradient Pipeline Connectors */
+.rf-arch-connector {
+    flex: 0 0 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 1px;
+    user-select: none;
+}
+
+.rf-conn-track {
+    position: relative;
+    flex: 1 1 auto;
+    height: 2px;
+    background: rgba(71, 85, 105, 0.38);
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.rf-conn-fill {
+    position: absolute;
+    inset: 0;
+    width: 0%;
+    border-radius: 999px;
+}
+
+.rf-conn-pulse {
+    display: none;
+    position: absolute;
+    top: -1px;
+    left: 0;
+    width: 55%;
+    height: 4px;
+    background: linear-gradient(90deg, transparent, #38bdf8, #a855f7, transparent);
+    filter: blur(0.4px);
+}
+
+.rf-conn-head {
+    width: 6px;
+    height: 6px;
+    border-top: 2px solid #475569;
+    border-right: 2px solid #475569;
+    transform: rotate(45deg);
+    margin-left: -4px;
+    flex-shrink: 0;
+}
+
+.rf-arch-connector.conn-passed .rf-conn-fill {
+    width: 100%;
+    background: linear-gradient(90deg, #10b981, #06b6d4);
+}
+
+.rf-arch-connector.conn-passed .rf-conn-track {
+    box-shadow: 0 0 8px rgba(16, 185, 129, 0.45);
+}
+
+.rf-arch-connector.conn-passed .rf-conn-head {
+    border-color: #2dd4bf;
+}
+
+.rf-arch-connector.conn-running .rf-conn-track {
+    background: rgba(56, 189, 248, 0.3);
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.45);
+}
+
+.rf-arch-connector.conn-running .rf-conn-fill {
+    width: 100%;
+    background: linear-gradient(90deg, #3b82f6, #38bdf8);
+    opacity: 0.65;
+}
+
+.rf-arch-connector.conn-running .rf-conn-pulse {
+    display: block;
+    animation: rf-beam-flow 1.1s linear infinite;
+}
+
+.rf-arch-connector.conn-running .rf-conn-head {
+    border-color: #38bdf8;
+}
+
+.rf-arch-connector.conn-failed .rf-conn-fill {
+    width: 100%;
+    background: linear-gradient(90deg, #10b981, #f43f5e);
+}
+
+.rf-arch-connector.conn-failed .rf-conn-head {
+    border-color: #f43f5e;
+}
+
+.rf-arch-connector.conn-skipped {
+    opacity: 0.3;
+}
+
+/* Execution Progress Bar */
+.rf-arch-progress-footer {
+    margin-top: 0.55rem;
+    padding-top: 0.55rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.rf-arch-progress-track {
+    width: 100%;
+    height: 6px;
+    background: rgba(15, 23, 42, 0.95);
+    border: 1px solid rgba(148, 163, 184, 0.12);
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.rf-arch-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.35s ease;
+}
+
+.rf-arch-progress-fill.prog-idle {
+    background: rgba(100, 116, 139, 0.4);
+}
+
+.rf-arch-progress-fill.prog-running {
+    background: linear-gradient(90deg, #3b82f6, #38bdf8, #8b5cf6);
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.65);
+}
+
+.rf-arch-progress-fill.prog-passed {
+    background: linear-gradient(90deg, #10b981, #06b6d4, #3b82f6);
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.45);
+}
+
+.rf-arch-progress-fill.prog-failed {
+    background: linear-gradient(90deg, #f59e0b, #f43f5e);
+    box-shadow: 0 0 10px rgba(244, 63, 94, 0.45);
+}
+
+.rf-arch-progress-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    font-size: 0.7rem;
+    color: #94a3b8;
+}
+
+.rf-arch-progress-meta strong {
+    color: #e2e8f0;
+}
+
+@media (max-width: 768px) {
+    .rf-arch-pipeline {
+        flex-direction: column;
+        align-items: stretch;
+        overflow-x: visible;
+    }
+    .rf-arch-node {
+        flex: none;
+        min-width: 0;
+        width: 100%;
+    }
+    .rf-arch-connector {
+        flex: 0 0 22px;
+        flex-direction: column;
+        padding: 2px 0;
+    }
+    .rf-conn-track {
+        width: 2px;
+        height: 14px;
+        flex: none;
+    }
+    .rf-conn-pulse {
+        width: 4px;
+        height: 55%;
+        left: -1px;
+        top: 0;
+    }
+    .rf-arch-connector.conn-running .rf-conn-pulse {
+        animation: rf-beam-flow-vertical 1.1s linear infinite;
+    }
+    .rf-conn-head {
+        transform: rotate(135deg);
+        margin-left: 0;
+        margin-top: -4px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rf-arch-node,
+    .rf-arch-node.state-running,
+    .rf-arch-node.state-active,
+    .rf-arch-title-dot.running,
+    .rf-arch-node.state-running .rf-pill-dot,
+    .rf-arch-connector.conn-running .rf-conn-pulse,
+    .rf-arch-progress-fill {
+        animation: none !important;
+        transition: none !important;
+    }
 }
 
 /* KPI Summary Cards */
@@ -602,6 +1095,284 @@ STAGE_DESCRIPTIONS = [
     "Interprets instruction stream inside an isolated runtime environment and executes rule actions.",
 ]
 
+ARCH_STAGE_NAMES = [
+    "Lexer",
+    "Parser",
+    "Semantics",
+    "IR Generation",
+    "Optimizer",
+    "Code Generation",
+    "Execution",
+]
+
+ARCH_STAGE_RESPONSIBILITIES = [
+    "Tokenizes source",
+    "Builds syntax AST",
+    "Type & scope check",
+    "Emits 3-address IR",
+    "Folds & prunes TAC",
+    "Targets VM stream",
+    "Runs rule engine",
+]
+
+ARCH_SVG_ICONS = {
+    "input": '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>',
+    0: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="7" height="6" rx="1"></rect><rect x="14" y="4" width="7" height="6" rx="1"></rect><rect x="3" y="14" width="18" height="6" rx="1"></rect></svg>',
+    1: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"></circle><circle cx="6" cy="18" r="2.5"></circle><circle cx="18" cy="18" r="2.5"></circle><path d="M12 7.5v3.5m0 0-5 4.5m5-4.5 5 4.5"></path></svg>',
+    2: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline></svg>',
+    3: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>',
+    4: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>',
+    5: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>',
+    6: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"></rect><polygon points="10 8 16 12 10 16 10 8"></polygon></svg>',
+    "output": '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>',
+}
+
+
+def build_architecture_pipeline_html(
+    pipeline_res: Optional[Dict[str, Any]],
+    source_text: str,
+    active_stage: Optional[int] = None,
+) -> str:
+    """Build the connected 9-node compiler architecture HTML and progress telemetry."""
+    raw_failed = pipeline_res.get("failed_stage") if pipeline_res else None
+    effective_failed = raw_failed
+    if (
+        effective_failed is None
+        and pipeline_res is not None
+        and pipeline_res.get("execution_result") is not None
+        and pipeline_res["execution_result"].status not in ("success", "ready")
+    ):
+        effective_failed = 6
+
+    def make_connector(conn_idx: int) -> str:
+        if active_stage is not None:
+            if conn_idx < active_stage:
+                conn_cls = "conn-passed"
+            elif conn_idx == active_stage:
+                conn_cls = "conn-running"
+            else:
+                conn_cls = "conn-pending"
+        elif pipeline_res is None:
+            conn_cls = "conn-pending"
+        elif effective_failed is not None:
+            if conn_idx < effective_failed:
+                conn_cls = "conn-passed"
+            elif conn_idx == effective_failed:
+                conn_cls = "conn-failed"
+            else:
+                conn_cls = "conn-skipped"
+        else:
+            conn_cls = "conn-passed"
+
+        return (
+            f'<div class="rf-arch-connector {conn_cls}">'
+            f'<div class="rf-conn-track"><div class="rf-conn-fill"></div><div class="rf-conn-pulse"></div></div>'
+            f'<div class="rf-conn-head"></div>'
+            f'</div>'
+        )
+
+    def make_node(
+        label_top: str,
+        name: str,
+        desc: str,
+        full_tooltip: str,
+        icon_svg: str,
+        state_cls: str,
+        pill_cls: str,
+        pill_text: str,
+    ) -> str:
+        safe_tip = html.escape(full_tooltip, quote=True)
+        safe_name = html.escape(name)
+        safe_desc = html.escape(desc)
+        return (
+            f'<div class="rf-arch-node {state_cls}" title="{safe_tip}">'
+            f'<div class="rf-arch-icon-wrap">{icon_svg}</div>'
+            f'<div class="rf-arch-node-num">{label_top}</div>'
+            f'<div class="rf-arch-node-name">{safe_name}</div>'
+            f'<div class="rf-arch-node-desc">{safe_desc}</div>'
+            f'<div><span class="rf-arch-node-pill {pill_cls}"><span class="rf-pill-dot"></span>{pill_text}</span></div>'
+            f'</div>'
+        )
+
+    parts: List[str] = []
+
+    # Node 0: INPUT - Source Code
+    has_src = bool(source_text and source_text.strip())
+    src_state = "state-passed" if has_src else "state-skipped"
+    src_pill_cls = "rf-pill-passed" if has_src else "rf-pill-skipped"
+    src_pill_text = "READY" if has_src else "EMPTY"
+    src_lines = len(source_text.strip().splitlines()) if has_src else 0
+    parts.append(
+        make_node(
+            "INPUT",
+            "Source Code",
+            f"{src_lines} line(s) DSL" if has_src else "No code loaded",
+            "Raw RuleFlow DSL source code passed into the compilation pipeline.",
+            ARCH_SVG_ICONS["input"],
+            src_state,
+            src_pill_cls,
+            src_pill_text,
+        )
+    )
+
+    # Nodes 1..7: Stages 01..07
+    for idx in range(7):
+        parts.append(make_connector(idx))
+
+        if active_stage is not None:
+            if idx < active_stage:
+                cls_state = "state-passed"
+                pill_cls = "rf-pill-passed"
+                pill_text = "✓ PASS"
+            elif idx == active_stage:
+                cls_state = "state-running"
+                pill_cls = "rf-pill-running"
+                pill_text = "RUNNING"
+            else:
+                cls_state = "state-pending"
+                pill_cls = "rf-pill-pending"
+                pill_text = "IDLE"
+        elif pipeline_res is None:
+            cls_state = "state-pending"
+            pill_cls = "rf-pill-pending"
+            pill_text = "IDLE"
+        elif effective_failed is not None:
+            if idx < effective_failed:
+                cls_state = "state-passed"
+                pill_cls = "rf-pill-passed"
+                pill_text = "✓ PASS"
+            elif idx == effective_failed:
+                cls_state = "state-failed"
+                pill_cls = "rf-pill-failed"
+                pill_text = "✕ FAIL"
+            else:
+                cls_state = "state-skipped"
+                pill_cls = "rf-pill-skipped"
+                pill_text = "SKIPPED"
+        else:
+            cls_state = "state-passed"
+            pill_cls = "rf-pill-passed"
+            pill_text = "✓ PASS"
+
+        parts.append(
+            make_node(
+                f"STAGE 0{idx + 1}",
+                ARCH_STAGE_NAMES[idx],
+                ARCH_STAGE_RESPONSIBILITIES[idx],
+                f"{STAGE_NAMES[idx]}: {STAGE_DESCRIPTIONS[idx]}",
+                ARCH_SVG_ICONS[idx],
+                cls_state,
+                pill_cls,
+                pill_text,
+            )
+        )
+
+    # Connector 7 -> Final Output
+    parts.append(make_connector(7))
+
+    # Node 8: OUTPUT - Final Output
+    if active_stage is not None:
+        out_state = "state-pending"
+        out_pill_cls = "rf-pill-pending"
+        out_pill_text = "PENDING"
+    elif pipeline_res is None:
+        out_state = "state-pending"
+        out_pill_cls = "rf-pill-pending"
+        out_pill_text = "PENDING"
+    elif effective_failed is not None:
+        out_state = "state-skipped"
+        out_pill_cls = "rf-pill-failed"
+        out_pill_text = "BLOCKED"
+    elif pipeline_res.get("execution_result") is not None:
+        exec_res = pipeline_res["execution_result"]
+        if exec_res.status in ("success", "ready"):
+            out_state = "state-passed"
+            out_pill_cls = "rf-pill-passed"
+            out_pill_text = "✓ READY"
+        else:
+            out_state = "state-failed"
+            out_pill_cls = "rf-pill-failed"
+            out_pill_text = "✕ ERR"
+    else:
+        out_state = "state-passed"
+        out_pill_cls = "rf-pill-passed"
+        out_pill_text = "✓ READY"
+
+    parts.append(
+        make_node(
+            "OUTPUT",
+            "Final Output",
+            "Result & VM trace",
+            "Final evaluated rule outputs, runtime environment snapshot, and disassembled VM trace.",
+            ARCH_SVG_ICONS["output"],
+            out_state,
+            out_pill_cls,
+            out_pill_text,
+        )
+    )
+
+    # Real Execution Progress Metrics
+    if active_stage is not None:
+        completed_stages = active_stage
+        progress_pct = round((active_stage / 7) * 100)
+        current_stage_label = f"Stage 0{active_stage + 1} • {ARCH_STAGE_NAMES[active_stage]}"
+        final_status_label = "RUNNING"
+        prog_cls = "prog-running"
+        dot_cls = "running"
+    elif pipeline_res is None:
+        completed_stages = 0
+        progress_pct = 0
+        current_stage_label = "Awaiting Execution"
+        final_status_label = "IDLE"
+        prog_cls = "prog-idle"
+        dot_cls = ""
+    elif effective_failed is not None:
+        completed_stages = effective_failed
+        progress_pct = round((effective_failed / 7) * 100)
+        current_stage_label = f"Halted at Stage 0{effective_failed + 1} • {ARCH_STAGE_NAMES[effective_failed]}"
+        final_status_label = "FAILED"
+        prog_cls = "prog-failed"
+        dot_cls = "failed"
+    else:
+        completed_stages = 7
+        progress_pct = 100
+        exec_res = pipeline_res.get("execution_result")
+        if exec_res is not None and exec_res.status == "ready":
+            current_stage_label = "Verified (No Executable Rules)"
+            final_status_label = "COMPLETED"
+        else:
+            current_stage_label = "All Stages Completed"
+            final_status_label = "COMPLETED"
+        prog_cls = "prog-passed"
+        dot_cls = "passed"
+
+    nodes_str = "".join(parts)
+    return (
+        f'<div class="rf-arch-wrapper">'
+        f'<div class="rf-arch-title-bar">'
+        f'<div class="rf-arch-heading-group">'
+        f'<span class="rf-arch-title-dot {dot_cls}"></span>'
+        f'<span class="rf-arch-title-text">Connected Compiler Architecture Pipeline</span>'
+        f'<span class="rf-arch-subtitle-chip">9-Node Real-Time Flow</span>'
+        f'</div>'
+        f'<div class="rf-arch-telemetry">'
+        f'<span class="rf-telemetry-chip"><span class="rf-telemetry-label">Stages</span><span class="rf-telemetry-val">{completed_stages} / 7</span></span>'
+        f'<span class="rf-telemetry-chip"><span class="rf-telemetry-label">Progress</span><span class="rf-telemetry-val">{progress_pct}%</span></span>'
+        f'<span class="rf-telemetry-chip"><span class="rf-telemetry-label">Current</span><span class="rf-telemetry-val">{html.escape(current_stage_label)}</span></span>'
+        f'<span class="rf-telemetry-chip"><span class="rf-telemetry-label">Final Status</span><span class="rf-telemetry-val">{final_status_label}</span></span>'
+        f'</div>'
+        f'</div>'
+        f'<div class="rf-arch-pipeline">{nodes_str}</div>'
+        f'<div class="rf-arch-progress-footer">'
+        f'<div class="rf-arch-progress-track"><div class="rf-arch-progress-fill {prog_cls}" style="width: {progress_pct}%;"></div></div>'
+        f'<div class="rf-arch-progress-meta">'
+        f'<span>Pipeline Execution Progress: <strong>{progress_pct}%</strong> ({completed_stages} of 7 compiler stages completed)</span>'
+        f'<span>Stage: <strong>{html.escape(current_stage_label)}</strong> &nbsp;•&nbsp; Final Status: <strong>{final_status_label}</strong></span>'
+        f'</div>'
+        f'</div>'
+        f'</div>'
+    )
+
 # -------------------------------------------------------------
 # Sidebar: Workspace & Configuration
 # -------------------------------------------------------------
@@ -813,95 +1584,11 @@ render_html(
 # -------------------------------------------------------------
 failed_stage_idx = pipeline_results.get("failed_stage") if pipeline_results else None
 
-# Node 0: Source Code
-src_state = "state-passed" if default_code.strip() else "state-skipped"
-src_pill = '<span class="rf-arch-node-pill" style="background: rgba(16, 185, 129, 0.2); color: #10b981;">READY</span>'
-
-arch_nodes_html = [
-    f'<div class="rf-arch-node {src_state}">'
-    f'<div class="rf-arch-node-num">INPUT</div>'
-    f'<div class="rf-arch-node-name" title="Source Code">Source Code</div>'
-    f'<div>{src_pill}</div>'
-    f'</div>'
-]
-
-for i in range(7):
-    # Arrow
-    arrow_cls = "active" if (pipeline_results and (failed_stage_idx is None or i <= failed_stage_idx)) else ""
-    arch_nodes_html.append(f'<div class="rf-arch-arrow {arrow_cls}">→</div>')
-
-    short_name = STAGE_SHORT_NAMES[i]
-    if pipeline_results is None:
-        cls_state = "state-pending"
-        pill_html = '<span class="rf-arch-node-pill" style="background: rgba(100, 116, 139, 0.2); color: #94a3b8;">IDLE</span>'
-    elif failed_stage_idx is not None:
-        if i < failed_stage_idx:
-            cls_state = "state-passed"
-            pill_html = '<span class="rf-arch-node-pill" style="background: rgba(16, 185, 129, 0.2); color: #10b981;">✓ PASS</span>'
-        elif i == failed_stage_idx:
-            cls_state = "state-failed"
-            pill_html = '<span class="rf-arch-node-pill" style="background: rgba(244, 63, 94, 0.2); color: #f43f5e;">✕ FAIL</span>'
-        else:
-            cls_state = "state-skipped"
-            pill_html = '<span class="rf-arch-node-pill" style="background: rgba(100, 116, 139, 0.2); color: #94a3b8;">SKIP</span>'
-    else:
-        cls_state = "state-passed"
-        pill_html = '<span class="rf-arch-node-pill" style="background: rgba(16, 185, 129, 0.2); color: #10b981;">✓ PASS</span>'
-
-    stage_card = (
-        f'<div class="rf-arch-node {cls_state}">'
-        f'<div class="rf-arch-node-num">STAGE 0{i+1}</div>'
-        f'<div class="rf-arch-node-name" title="{STAGE_NAMES[i]}">{STAGE_ICONS[i]} {short_name}</div>'
-        f'<div>{pill_html}</div>'
-        f'</div>'
-    )
-    arch_nodes_html.append(stage_card)
-
-# Node 8: Final Output
-final_arrow_cls = "active" if (pipeline_results and failed_stage_idx is None) else ""
-arch_nodes_html.append(f'<div class="rf-arch-arrow {final_arrow_cls}">→</div>')
-
-if pipeline_results is None:
-    out_state = "state-pending"
-    out_pill = '<span class="rf-arch-node-pill" style="background: rgba(100, 116, 139, 0.2); color: #94a3b8;">PENDING</span>'
-elif failed_stage_idx is not None:
-    out_state = "state-skipped"
-    out_pill = '<span class="rf-arch-node-pill" style="background: rgba(244, 63, 94, 0.2); color: #f43f5e;">BLOCKED</span>'
-elif pipeline_results.get("execution_result") is not None:
-    exec_res = pipeline_results["execution_result"]
-    if exec_res.status == "success":
-        out_state = "state-passed"
-        out_pill = '<span class="rf-arch-node-pill" style="background: rgba(16, 185, 129, 0.2); color: #10b981;">✓ READY</span>'
-    elif exec_res.status == "ready":
-        out_state = "state-passed"
-        out_pill = '<span class="rf-arch-node-pill" style="background: rgba(6, 182, 212, 0.2); color: #06b6d4;">✓ READY</span>'
-    else:
-        out_state = "state-failed"
-        out_pill = '<span class="rf-arch-node-pill" style="background: rgba(244, 63, 94, 0.2); color: #f43f5e;">✕ ERR</span>'
-else:
-    out_state = "state-passed"
-    out_pill = '<span class="rf-arch-node-pill" style="background: rgba(16, 185, 129, 0.2); color: #10b981;">✓ PASS</span>'
-
-arch_nodes_html.append(
-    f'<div class="rf-arch-node {out_state}">'
-    f'<div class="rf-arch-node-num">OUTPUT</div>'
-    f'<div class="rf-arch-node-name" title="Final Execution Output">Final Output</div>'
-    f'<div>{out_pill}</div>'
-    f'</div>'
+arch_placeholder = st.empty()
+render_html_into(
+    arch_placeholder,
+    build_architecture_pipeline_html(pipeline_results, default_code),
 )
-
-nodes_str = "".join(arch_nodes_html)
-
-arch_container_html = (
-    f'<div class="rf-arch-wrapper">'
-    f'<div class="rf-arch-title-bar">'
-    f'<span>⚡ Connected Compiler Architecture Pipeline</span>'
-    f'<span>End-to-End Execution Flow</span>'
-    f'</div>'
-    f'<div class="rf-arch-pipeline">{nodes_str}</div>'
-    f'</div>'
-)
-render_html(arch_container_html)
 
 # -------------------------------------------------------------
 # Dashboard KPI Overview Cards
@@ -1032,6 +1719,7 @@ if compile_btn:
     try:
         # Stage 0: Lexical Analysis
         try:
+            render_html_into(arch_placeholder, build_architecture_pipeline_html(results, source_code, active_stage=0))
             lexer = Lexer(source_code)
             tokens = lexer.tokenize()
             results["tokens"] = tokens
@@ -1043,6 +1731,7 @@ if compile_btn:
 
         # Stage 1: Syntax Analysis (Parser)
         try:
+            render_html_into(arch_placeholder, build_architecture_pipeline_html(results, source_code, active_stage=1))
             parser = Parser(tokens, source_code=source_code, recovery=True)
             ast = parser.parse()
             results["ast"] = ast
@@ -1055,6 +1744,7 @@ if compile_btn:
 
         # Stage 2: Semantic Analysis & Scoping
         try:
+            render_html_into(arch_placeholder, build_architecture_pipeline_html(results, source_code, active_stage=2))
             analyzer = SemanticAnalyzer(
                 ast, input_types=input_types, source_code=source_code, recovery=True
             )
@@ -1072,6 +1762,7 @@ if compile_btn:
 
         # Stage 3: Intermediate Code Generation
         try:
+            render_html_into(arch_placeholder, build_architecture_pipeline_html(results, source_code, active_stage=3))
             ir_gen = IRGenerator(ast)
             ir_instructions = ir_gen.generate()
             results["ir_instructions"] = ir_instructions
@@ -1082,6 +1773,7 @@ if compile_btn:
 
         # Stage 4: Code Optimization
         try:
+            render_html_into(arch_placeholder, build_architecture_pipeline_html(results, source_code, active_stage=4))
             opt_reporter = DiagnosticReporter(source_code=source_code)
             optimizer = Optimizer(ir_instructions, reporter=opt_reporter)
             optimized_ir = optimizer.optimize()
@@ -1095,6 +1787,7 @@ if compile_btn:
 
         # Stage 5: Target Code Generation
         try:
+            render_html_into(arch_placeholder, build_architecture_pipeline_html(results, source_code, active_stage=5))
             codegen = CodeGenerator(optimized_ir)
             target_code = codegen.generate()
             results["target_code"] = target_code
@@ -1105,6 +1798,7 @@ if compile_btn:
 
         # Stage 6: Rule Execution
         try:
+            render_html_into(arch_placeholder, build_architecture_pipeline_html(results, source_code, active_stage=6))
             executor = Executor(target_code, symbol_table=analyzer.symbol_table)
             execution_result = executor.execute(runtime_inputs)
             results["execution_result"] = execution_result
@@ -1125,6 +1819,7 @@ if compile_btn:
     except Exception:
         pass
 
+    render_html_into(arch_placeholder, build_architecture_pipeline_html(results, source_code))
     st.session_state["pipeline_results"] = results
     st.rerun()
 

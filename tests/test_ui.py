@@ -105,48 +105,80 @@ def test_ui_compile_optimization_example():
 
 
 def test_ui_architecture_pipeline_rendering_regression():
-    """Verify that architecture pipeline renders clean HTML without code block indentation or tag leakage."""
+    """Verify that redesigned architecture pipeline renders clean HTML, progress telemetry, and all states."""
     at = AppTest.from_file(APP_FILE, default_timeout=10)
     at.run()
     assert len(at.exception) == 0
 
-    # 1. Initial State: Locate rf-arch-wrapper
-    arch_md = None
-    for m in at.markdown:
-        if '<div class="rf-arch-wrapper">' in m.value:
-            arch_md = m.value
-            break
+    def find_arch_md(app_test):
+        for m in app_test.markdown:
+            if '<div class="rf-arch-wrapper">' in m.value:
+                return m.value
+        return None
 
+    # 1. Initial State: Locate rf-arch-wrapper and verify all 9 nodes + telemetry
+    arch_md = find_arch_md(at)
     assert arch_md is not None, "Architecture pipeline markdown container not found."
+    for expected_name in (
+        "Source Code",
+        "Lexer",
+        "Parser",
+        "Semantics",
+        "IR Generation",
+        "Optimizer",
+        "Code Generation",
+        "Execution",
+        "Final Output",
+    ):
+        assert expected_name in arch_md
+
     assert "rf-arch-node state-passed" in arch_md
-    assert "Source Code" in arch_md
+    assert "rf-arch-connector" in arch_md
     assert "READY" in arch_md
     assert "STAGE 01" in arch_md
     assert "IDLE" in arch_md
     assert "STAGE 07" in arch_md
     assert "OUTPUT" in arch_md
     assert "PENDING" in arch_md
+    assert "0 / 7" in arch_md
+    assert "0%" in arch_md
 
     # Ensure no lines have 4-space indentation or code blocks that cause Markdown pre/code leakage
-    lines = arch_md.splitlines()
-    for line in lines:
+    for line in arch_md.splitlines():
         assert not line.startswith("    "), f"Indented line found in architecture HTML: {line}"
         assert not line.startswith("\t"), f"Tabbed line found in architecture HTML: {line}"
 
-    # 2. Executed State: All stages marked PASS
+    # 2. Executed State: All 7 stages PASSED and Final Output READY / COMPLETED
     at.button[0].click().run()
     assert len(at.exception) == 0
 
-    arch_md_after = None
-    for m in at.markdown:
-        if '<div class="rf-arch-wrapper">' in m.value:
-            arch_md_after = m.value
-            break
-
+    arch_md_after = find_arch_md(at)
     assert arch_md_after is not None
     assert "STAGE 01" in arch_md_after
     assert "✓ PASS" in arch_md_after
     assert "✓ READY" in arch_md_after
+    assert "conn-passed" in arch_md_after
+    assert "7 / 7" in arch_md_after
+    assert "100%" in arch_md_after
+    assert "COMPLETED" in arch_md_after
+
+    # 3. Failed State (Syntax Error): Verify FAILED, SKIPPED, BLOCKED, and partial progress
+    at.sidebar.selectbox[0].select("syntax_error_recovery.rf").run()
+    at.button[0].click().run()
+    assert len(at.exception) == 0
+
+    arch_md_err = find_arch_md(at)
+    assert arch_md_err is not None
+    assert "state-failed" in arch_md_err
+    assert "state-skipped" in arch_md_err
+    assert "✕ FAIL" in arch_md_err
+    assert "SKIPPED" in arch_md_err
+    assert "BLOCKED" in arch_md_err
+    assert "conn-failed" in arch_md_err
+    assert "conn-skipped" in arch_md_err
+    assert "FAILED" in arch_md_err
+    assert "1 / 7" in arch_md_err
+
 
 
 
