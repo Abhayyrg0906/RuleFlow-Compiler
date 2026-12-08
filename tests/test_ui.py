@@ -284,6 +284,182 @@ def test_ui_switching_examples_clears_stale_pipeline_results():
     assert res_grade["execution_result"].outputs["grade"] == "B"
 
 
+def test_ui_compile_only_and_editor_modes():
+    """Verify Compile Only (Stages 1-6), Reset disabled state, and Split/Syntax editor views."""
+    at = AppTest.from_file(APP_FILE, default_timeout=10)
+    at.run()
+    assert len(at.exception) == 0
+
+    # Reset button is disabled when pipeline_results is None
+    assert at.button[1].disabled is True
+
+    # Click Compile Only (button[2]) on arithmetic_folding.rf
+    at.sidebar.selectbox[0].select("arithmetic_folding.rf").run()
+    at.button[2].click().run()
+    assert len(at.exception) == 0
+
+    res = at.session_state["pipeline_results"]
+    assert res["failed_stage"] is None
+    assert res["target_code"] is not None
+    assert res["execution_result"] is None
+
+    # Reset button is now enabled
+    assert at.button[1].disabled is False
+
+    # Architecture shows 6 / 7 stages and COMPILED
+    arch_md = _find_arch_markdown(at)
+    assert "6 / 7" in arch_md
+    assert "COMPILED" in arch_md
+
+    # Switch workspace view modes cleanly without exceptions
+    at.radio[0].set_value("🔀 Split View").run()
+    assert len(at.exception) == 0
+    at.radio[0].set_value("✨ Syntax View").run()
+    assert len(at.exception) == 0
+
+
+def test_ui_phase2_controls_sidebar_and_compile_run_separation():
+    """Verify sidebar placement fix, workspace toggles, Reset Editor, and separate Compile/VM status."""
+    at = AppTest.from_file(APP_FILE, default_timeout=10)
+    at.run()
+    assert len(at.exception) == 0
+
+    # 1. Sidebar project card renders inside sidebar (not leaked onto main body)
+    sidebar_md = "\n".join(m.value for m in at.sidebar.markdown)
+    assert '<div class="rf-side-project-card">' in sidebar_md
+    assert "WORKSPACE &amp; EXAMPLES" in sidebar_md
+    main_header_leak = [
+        m.value for m in at.main.markdown if '<div class="rf-side-project-card">' in m.value
+    ]
+    assert len(main_header_leak) == 0
+
+    # 2. Separate Compile & VM status badges in top IDE header
+    header_md = "\n".join(m.value for m in at.markdown if "rf-header-container" in m.value)
+    assert "COMPILE: IDLE" in header_md
+    assert "VM: NOT RUN" in header_md
+
+    # 3. Expand Editor and Expand Output toggles work without exceptions
+    toggle_map = {t.label: t for t in at.toggle}
+    assert "Expand Editor" in toggle_map
+    assert "Expand Output" in toggle_map
+    toggle_map["Expand Editor"].set_value(True).run()
+    assert len(at.exception) == 0
+    assert "460px" in "\n".join(m.value for m in at.markdown)
+    at.toggle[1].set_value(True).run()
+    assert len(at.exception) == 0
+
+    # 4. Compile Only separates Compile PASS from VM PENDING
+    at.button[2].click().run()
+    assert len(at.exception) == 0
+    header_compiled = "\n".join(m.value for m in at.markdown if "rf-header-container" in m.value)
+    assert "COMPILE: PASS (01–06)" in header_compiled
+    assert "VM: PENDING RUN" in header_compiled
+
+    # 5. Editing source triggers Modified pill and Reset Editor (button[3]) restores default code
+    original_code = at.session_state["rf_source_code"]
+    _get_source_text_area(at).input(
+        'RULE EditedRule:\n    x = 42\nEND\n'
+    ).run()
+    assert len(at.exception) == 0
+    assert "rf-editor-dirty-pill" in "\n".join(m.value for m in at.markdown)
+    assert at.button[3].label == "↩️ Reset Editor"
+    assert at.button[3].disabled is False
+
+    at.button[3].click().run()
+    assert len(at.exception) == 0
+    assert at.session_state["rf_source_code"] == original_code
+    assert at.session_state["pipeline_results"] is None
+
+
+def test_ui_dual_theme_switching_persistence_and_execution(monkeypatch, tmp_path):
+    """Verify Dark (Obsidian Black) default, Light (Clean Arctic) switching, persistence, and compiler behavior."""
+    prefs_file = tmp_path / "theme.json"
+    monkeypatch.setenv("RULEFLOW_THEME_FILE", str(prefs_file))
+
+    # 1. New user starts in Dark mode (Obsidian Black)
+    at = AppTest.from_file(APP_FILE, default_timeout=10)
+    at.run()
+    assert len(at.exception) == 0
+    assert at.session_state["rf_theme"] == "dark"
+    dark_css = at.markdown[0].value
+    assert "--bg-primary: #000000;" in dark_css
+    assert "--bg-sidebar: #080808;" in dark_css
+    assert "--bg-panel: #111111;" in dark_css
+    assert "--bg-secondary: #181818;" in dark_css
+    assert "--bg-elevated: #202020;" in dark_css
+    assert "--accent-primary: #A78BFA;" in dark_css
+    assert "--text-primary: #F5F5F5;" in dark_css
+    assert "🌙 Obsidian Black" in "\n".join(m.value for m in at.main.markdown)
+
+    # Edit custom source and run compilation + execution before switching themes
+    custom_prog = (
+        "RULE ThemeTestRule:\n"
+        "    IF score >= 80 THEN\n"
+        '        outcome = "Pass"\n'
+        "    ELSE\n"
+        '        outcome = "Fail"\n'
+        "    END\n"
+        "END\n"
+    )
+    _get_source_text_area(at).input(custom_prog).run()
+    at.button[0].click().run()
+    assert len(at.exception) == 0
+    res_before = at.session_state["pipeline_results"]
+    assert res_before is not None
+    assert res_before["execution_result"].status == "success"
+
+    # 2. Switch to Light mode (Clean Arctic) -> CSS, syntax highlighter, and header update; code & results preserved
+    at.segmented_control[0].set_value("☀️ Light").run()
+    assert len(at.exception) == 0
+    assert at.session_state["rf_theme"] == "light"
+    assert at.session_state["rf_source_code"] == custom_prog
+    assert at.session_state["pipeline_results"]["execution_result"].outputs["outcome"] == "Pass"
+    light_css = at.markdown[0].value
+    assert "--bg-primary: #F4F6FA;" in light_css
+    assert "--bg-panel: #FFFFFF;" in light_css
+    assert "--text-primary: #111827;" in light_css
+    assert "--text-secondary: #475569;" in light_css
+    assert "--accent-primary: #6D4AFF;" in light_css
+    assert "--accent-secondary: #0284C7;" in light_css
+    assert '--gdg-text-dark: #111827;' in light_css
+    assert '[data-testid="stPopover"] > button p' in light_css
+    assert '.stTabs [data-baseweb="tab"] p' in light_css
+    assert "☀️ Clean Arctic" in "\n".join(m.value for m in at.main.markdown)
+
+    # Verify Light syntax highlighting renders with Clean Arctic palette in Split View
+    at.radio[0].set_value("🔀 Split View").run()
+    assert len(at.exception) == 0
+    split_md = "\n".join(m.value for m in at.main.markdown)
+    assert "background-color: #F8FAFC" in split_md
+    assert "#111827" in split_md
+    assert "#6D4AFF" in split_md
+
+    # 3. Compilation and execution still work cleanly in Light mode (including diagnostics on error file)
+    at.sidebar.selectbox[0].select("undefined_variable_error.rf").run()
+    at.button[0].click().run()
+    assert len(at.exception) == 0
+    assert at.session_state["pipeline_results"]["failed_stage"] == 2
+    assert at.session_state["rf_theme"] == "light"
+
+    # 4. Simulated app restart / refresh preserves Light preference from persisted storage
+    at_restarted = AppTest.from_file(APP_FILE, default_timeout=10)
+    at_restarted.run()
+    assert len(at_restarted.exception) == 0
+    assert at_restarted.session_state["rf_theme"] == "light"
+    assert "--bg-primary: #F4F6FA;" in at_restarted.markdown[0].value
+
+    # 5. Switch back to Dark mode cleanly and confirm persistence updates back
+    at_restarted.segmented_control[0].set_value("🌙 Dark").run()
+    assert len(at_restarted.exception) == 0
+    assert at_restarted.session_state["rf_theme"] == "dark"
+    assert "--bg-primary: #000000;" in at_restarted.markdown[0].value
+    assert prefs_file.exists()
+    assert '"dark"' in prefs_file.read_text(encoding="utf-8")
+
+
+
+
+
 
 
 
