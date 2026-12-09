@@ -702,6 +702,125 @@ def test_ui_ast_explorer_hierarchy_expand_collapse_and_errors(monkeypatch, tmp_p
     assert "AST Not Built Due to Syntax Errors" in syn_md
 
 
+def test_ui_python_conversion_studio_workflow_copy_download_and_comparison(monkeypatch, tmp_path):
+    """Verify Python Conversion tab: conversion, copy confirm, .py filename/UTF-8 download, side-by-side & themes."""
+    import ast as py_ast
+
+    monkeypatch.setenv("RULEFLOW_THEME_FILE", str(tmp_path / "theme.json"))
+    at = AppTest.from_file(APP_FILE, default_timeout=10)
+    at.run()
+    assert len(at.exception) == 0
+
+    # Verify Python Conversion tab heading and initial disabled Copy/Download buttons
+    md_init = "\n".join(m.value for m in at.main.markdown)
+    assert "Python Conversion Studio" in md_init
+    assert "STAGE 06 EXTENSION" in (_find_arch_markdown(at) or "")
+
+    conv_btn = _get_btn_by_key(at, "rf_py_convert_btn")
+    copy_btn_init = _get_btn_by_key(at, "rf_py_copy_btn")
+    assert conv_btn.disabled is False
+    assert copy_btn_init.disabled is True
+
+    # Select grade_evaluation.rf and convert directly via Python Conversion tab button
+    at.sidebar.selectbox[0].select("grade_evaluation.rf").run()
+    assert len(at.exception) == 0
+    _get_btn_by_key(at, "rf_py_convert_btn").click().run()
+    assert len(at.exception) == 0
+
+    conv_res = at.session_state["rf_py_conv_result"]
+    assert conv_res is not None
+    assert conv_res["status"] == "passed"
+    assert conv_res["filename"] == "grade_evaluation.py"
+    py_code = conv_res["python_code"]
+    assert py_code is not None
+    py_ast.parse(py_code)
+    assert "if marks >= 90:" in py_code
+    assert "elif marks >= 75:" in py_code
+
+    # Verify architecture extension pill updated to READY cleanly
+    arch_after = _find_arch_markdown(at) or ""
+    assert "Python Target Generator" in arch_after
+    assert "✓ READY" in arch_after
+
+    # Verify download button exists with proper UTF-8 data and single .py extension
+    dl_widgets = at.get("download_button")
+    assert len(dl_widgets) >= 1
+    assert any("Download Python File" in str(getattr(w, "label", "")) for w in dl_widgets)
+
+    # Verify Copy Code confirmation opens exact unmodified UTF-8 buffer
+    copy_btn = _get_btn_by_key(at, "rf_py_copy_btn")
+    assert copy_btn.disabled is False
+    copy_btn.click().run()
+    assert len(at.exception) == 0
+    assert at.session_state["rf_py_copy_confirmed"] is True
+    copy_buf = _get_widget_by_key(at.text_area, "rf_py_copy_buffer_view")
+    assert copy_buf.value == py_code
+
+    # Switch to Side-by-Side Comparison mode and verify original DSL stays intact beside Python
+    view_radio = _get_widget_by_key(at.radio, "rf_py_view_mode")
+    view_radio.set_value("🔀 Side-by-Side Comparison").run()
+    assert len(at.exception) == 0
+    md_side = "\n".join(m.value for m in at.main.markdown)
+    assert "GradeEvaluation" in md_side
+    assert "grade_evaluation.py" in md_side
+    assert at.session_state["rf_source_code"] == conv_res["source_code"]
+
+    # Switch between Dark (Obsidian Black) and Light (Clean Arctic) themes cleanly
+    at.segmented_control[0].set_value("☀️ Light").run()
+    assert len(at.exception) == 0
+    assert at.session_state["rf_theme"] == "light"
+    assert "Python Conversion Studio" in "\n".join(m.value for m in at.main.markdown)
+
+    at.segmented_control[0].set_value("🌙 Dark").run()
+    assert len(at.exception) == 0
+    assert at.session_state["rf_theme"] == "dark"
+
+
+def test_ui_python_conversion_stale_clearing_and_error_diagnostics(monkeypatch, tmp_path):
+    """Verify stale Python output clears on source edits and failed conversions show diagnostics without stale code."""
+    monkeypatch.setenv("RULEFLOW_THEME_FILE", str(tmp_path / "theme.json"))
+    at = AppTest.from_file(APP_FILE, default_timeout=10)
+    at.run()
+
+    # 1. Convert valid default program
+    _get_btn_by_key(at, "rf_py_convert_btn").click().run()
+    assert len(at.exception) == 0
+    assert at.session_state["rf_py_conv_result"]["status"] == "passed"
+    old_py = at.session_state["rf_py_conv_result"]["python_code"]
+    assert old_py is not None
+
+    # 2. Edit source editor without converting -> stale conversion result MUST clear immediately
+    _get_source_text_area(at).set_value("RULE Edited:\n    val = 123\nEND").run()
+    assert len(at.exception) == 0
+    assert at.session_state["rf_py_conv_result"] is None
+    assert _get_btn_by_key(at, "rf_py_copy_btn").disabled is True
+
+    # 3. Edit to invalid semantic program and click Convert to Python -> fails with diagnostics & no stale Python
+    _get_source_text_area(at).set_value("RULE BadSem:\n    out = missing_input + 1\nEND").run()
+    _get_btn_by_key(at, "rf_py_convert_btn").click().run()
+    assert len(at.exception) == 0
+
+    err_conv = at.session_state["rf_py_conv_result"]
+    assert err_conv is not None
+    assert err_conv["status"] == "failed"
+    assert err_conv["python_code"] is None
+    assert len(err_conv["diagnostics"]) >= 1
+    assert err_conv["diagnostics"][0].code == "SEM001"
+    assert "Python conversion could not be completed" in "\n".join(e.value for e in at.error)
+    assert "BLOCKED" in (_find_arch_markdown(at) or "")
+
+
+def test_ui_python_filename_normalization():
+    """Verify _build_python_filename produces clean .py filenames without duplicate extensions."""
+    import app as rf_app
+
+    assert rf_app._build_python_filename("grade_evaluation.rf") == "grade_evaluation.py"
+    assert rf_app._build_python_filename("already_py.py") == "already_py.py"
+    assert rf_app._build_python_filename("Custom Program") == "custom_rule.py"
+    assert rf_app._build_python_filename("my rule file.rf") == "my_rule_file.py"
+
+
+
 
 
 

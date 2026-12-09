@@ -128,6 +128,12 @@ THEME_CONFIGS: Dict[str, Dict[str, str]] = {
         "shadow_card": "0 1px 2px rgba(0, 0, 0, 0.45)",
         "shadow_elevated": "0 6px 16px rgba(0, 0, 0, 0.65)",
         "primary_btn_text": "#09090B",
+        "code_kw": "#C4B5FD",
+        "code_str": "#34D399",
+        "code_num": "#FBBF24",
+        "code_com": "#71717A",
+        "code_fn": "#38BDF8",
+        "code_op": "#D4D4D8",
         "gdg_bg_cell": "#111111",
         "gdg_bg_header": "#181818",
         "gdg_text": "#F5F5F5",
@@ -174,6 +180,12 @@ THEME_CONFIGS: Dict[str, Dict[str, str]] = {
         "shadow_card": "0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.04)",
         "shadow_elevated": "0 4px 12px rgba(15, 23, 42, 0.09)",
         "primary_btn_text": "#FFFFFF",
+        "code_kw": "#6D4AFF",
+        "code_str": "#047857",
+        "code_num": "#B45309",
+        "code_com": "#64748B",
+        "code_fn": "#0284C7",
+        "code_op": "#475569",
         "gdg_bg_cell": "#FFFFFF",
         "gdg_bg_header": "#F8FAFC",
         "gdg_text": "#111827",
@@ -306,6 +318,12 @@ def build_theme_css(theme_key: str) -> str:
     --shadow-card: {t["shadow_card"]};
     --shadow-elevated: {t["shadow_elevated"]};
     --primary-btn-text: {t["primary_btn_text"]};
+    --code-kw: {t["code_kw"]};
+    --code-str: {t["code_str"]};
+    --code-num: {t["code_num"]};
+    --code-com: {t["code_com"]};
+    --code-fn: {t["code_fn"]};
+    --code-op: {t["code_op"]};
     --gdg-bg-cell: {t["gdg_bg_cell"]};
     --gdg-bg-cell-medium: {t["gdg_bg_cell"]};
     --gdg-bg-header: {t["gdg_bg_header"]};
@@ -398,16 +416,48 @@ code, pre, [data-testid="stCode"], [data-testid="stCodeBlock"] {{
     padding: 0.08rem 0.32rem;
 }}
 
-[data-testid="stCodeBlock"] pre code,
-[data-testid="stCodeBlock"] pre *,
-[data-testid="stCodeBlock"] .token {{
+[data-testid="stCodeBlock"] pre code {{
     background-color: transparent !important;
     color: var(--text-primary) !important;
     border: none !important;
+    padding: 0 !important;
+    font-family: var(--font-mono) !important;
 }}
 
-[data-testid="stCodeBlock"] pre code {{
-    padding: 0 !important;
+[data-testid="stCodeBlock"] .token {{
+    background-color: transparent !important;
+    border: none !important;
+}}
+
+[data-testid="stCodeBlock"] .token.keyword,
+[data-testid="stCodeBlock"] .token.control {{
+    color: var(--code-kw) !important;
+    font-weight: 600;
+}}
+
+[data-testid="stCodeBlock"] .token.string,
+[data-testid="stCodeBlock"] .token.char {{
+    color: var(--code-str) !important;
+}}
+
+[data-testid="stCodeBlock"] .token.number,
+[data-testid="stCodeBlock"] .token.boolean {{
+    color: var(--code-num) !important;
+}}
+
+[data-testid="stCodeBlock"] .token.comment {{
+    color: var(--code-com) !important;
+    font-style: italic;
+}}
+
+[data-testid="stCodeBlock"] .token.builtin,
+[data-testid="stCodeBlock"] .token.function {{
+    color: var(--code-fn) !important;
+}}
+
+[data-testid="stCodeBlock"] .token.operator,
+[data-testid="stCodeBlock"] .token.punctuation {{
+    color: var(--code-op) !important;
 }}
 
 [data-testid="stCodeCopyButton"] {{
@@ -2047,6 +2097,78 @@ a:focus-visible {{
     margin-left: auto;
 }}
 
+/* 11.8 Stage 06 Python Extension & Python Conversion Studio */
+.rf-py-ext-bar {{
+    margin-top: 0.55rem;
+    padding: 0.45rem 0.72rem;
+    border-radius: var(--radius-md);
+    background: var(--bg-secondary);
+    border: 1px dashed var(--border-strong);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    font-size: 0.72rem;
+}}
+
+.rf-py-ext-left {{
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    color: var(--text-primary);
+    font-weight: 600;
+}}
+
+.rf-py-ext-badge {{
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    font-weight: 700;
+    padding: 0.1rem 0.42rem;
+    border-radius: 4px;
+    background: var(--accent-secondary-soft);
+    color: var(--accent-secondary-text);
+    border: 1px solid var(--accent-secondary-border);
+}}
+
+.rf-py-status-bar {{
+    background: var(--bg-panel);
+    border: 1px solid var(--border-color);
+    border-left: 3px solid var(--accent-secondary);
+    border-radius: var(--radius-lg);
+    padding: 0.65rem 0.9rem;
+    margin-bottom: 0.65rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    box-shadow: var(--shadow-card);
+}}
+
+.rf-py-status-bar.is-passed {{
+    border-left-color: var(--color-success);
+}}
+
+.rf-py-status-bar.is-failed {{
+    border-left-color: var(--color-error);
+}}
+
+.rf-py-meta-row {{
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+}}
+
+.rf-py-meta-row strong {{
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+}}
+
 /* 12. Responsive Breakpoints */
 @media (max-width: 1180px) {{
     .rf-kpi-grid,
@@ -2501,6 +2623,148 @@ def _run_single_stage(
         return False
 
 
+def _build_python_filename(source_label: str) -> str:
+    """Derive a clean UTF-8 Python filename from a RuleFlow source label without duplicate extensions."""
+    cleaned = str(source_label or "").strip()
+    if not cleaned or cleaned == "Custom Program":
+        return "custom_rule.py"
+    cleaned = cleaned.replace(" ", "_")
+    lowered = cleaned.lower()
+    if lowered.endswith(".rf"):
+        stem = cleaned[:-3]
+    elif lowered.endswith(".py"):
+        stem = cleaned[:-3]
+    else:
+        stem = Path(cleaned).stem if "." in cleaned else cleaned
+    stem = "".join(ch if (ch.isalnum() or ch in ("_", "-", ".")) else "_" for ch in stem).strip("._")
+    if not stem:
+        stem = "ruleflow_output"
+    return f"{stem}.py"
+
+
+def _run_python_conversion_workflow(
+    source_text: str,
+    input_types: Dict[str, str],
+    source_label: str,
+) -> Dict[str, Any]:
+    """Run Lexer -> Parser -> SemanticAnalyzer -> PythonCodeGenerator on current editor source."""
+    target_filename = _build_python_filename(source_label)
+    res: Dict[str, Any] = {
+        "source_code": source_text,
+        "input_types": dict(input_types),
+        "source_label": source_label,
+        "filename": target_filename,
+        "status": "failed",
+        "failed_stage": None,
+        "failed_stage_name": None,
+        "python_code": None,
+        "error_message": None,
+        "diagnostics": [],
+    }
+    try:
+        tokens = Lexer(source_text).tokenize()
+        ast_root = Parser(tokens, source_code=source_text, recovery=True).parse()
+        analyzer = SemanticAnalyzer(
+            ast_root, input_types=input_types, source_code=source_text, recovery=True
+        )
+        analyzer.analyze()
+        sym_tables = {name: tbl.to_dict() for name, tbl in analyzer.symbol_tables.items()}
+
+        py_gen = PythonCodeGenerator(
+            ast=ast_root,
+            symbol_tables=sym_tables,
+            input_types=input_types,
+            source_code=source_text,
+        )
+        res["python_code"] = py_gen.generate()
+        res["status"] = "passed"
+        return res
+    except LexerError as err:
+        res["failed_stage"] = 0
+        res["failed_stage_name"] = STAGE_NAMES[0]
+        res["error_message"] = str(err)
+        res["diagnostics"] = [err.diagnostic]
+        return res
+    except ParserError as err:
+        res["failed_stage"] = 1
+        res["failed_stage_name"] = STAGE_NAMES[1]
+        res["error_message"] = str(err)
+        res["diagnostics"] = getattr(err, "diagnostics", [err.diagnostic])
+        return res
+    except SemanticError as err:
+        res["failed_stage"] = 2
+        res["failed_stage_name"] = STAGE_NAMES[2]
+        res["error_message"] = str(err)
+        res["diagnostics"] = getattr(err, "diagnostics", [err.diagnostic])
+        return res
+    except PythonCodeGenerationError as err:
+        res["failed_stage"] = 5
+        res["failed_stage_name"] = "Python Code Generation"
+        res["error_message"] = str(err)
+        res["diagnostics"] = [err.diagnostic]
+        return res
+    except Exception as err:
+        res["failed_stage"] = 5
+        res["failed_stage_name"] = "Python Code Generation"
+        res["error_message"] = str(err)
+        return res
+
+
+def _sync_py_result_from_pipeline(
+    pipeline_res: Dict[str, Any],
+    input_types: Dict[str, str],
+    source_label: str,
+) -> Optional[Dict[str, Any]]:
+    """Mirror verified Python output or upstream failure from full/compile-only pipeline runs."""
+    if not pipeline_res:
+        return None
+    eff_fail = _get_effective_failed_stage(pipeline_res)
+    last_done = _get_last_completed_stage(pipeline_res)
+    src = pipeline_res.get("source_code", "")
+    fname = _build_python_filename(source_label)
+
+    if eff_fail is not None and eff_fail in (0, 1, 2):
+        return {
+            "source_code": src,
+            "input_types": dict(input_types),
+            "source_label": source_label,
+            "filename": fname,
+            "status": "failed",
+            "failed_stage": eff_fail,
+            "failed_stage_name": STAGE_NAMES[eff_fail],
+            "python_code": None,
+            "error_message": pipeline_res.get("error_message"),
+            "diagnostics": list(pipeline_res.get("diagnostics", [])),
+        }
+    if pipeline_res.get("python_code") is not None and last_done >= 2:
+        return {
+            "source_code": src,
+            "input_types": dict(input_types),
+            "source_label": source_label,
+            "filename": fname,
+            "status": "passed",
+            "failed_stage": None,
+            "failed_stage_name": None,
+            "python_code": pipeline_res["python_code"],
+            "error_message": None,
+            "diagnostics": [],
+        }
+    if pipeline_res.get("python_codegen_error") and last_done >= 2:
+        return {
+            "source_code": src,
+            "input_types": dict(input_types),
+            "source_label": source_label,
+            "filename": fname,
+            "status": "failed",
+            "failed_stage": 5,
+            "failed_stage_name": "Python Code Generation",
+            "python_code": None,
+            "error_message": pipeline_res["python_codegen_error"],
+            "diagnostics": [],
+        }
+    return None
+
+
 def build_architecture_pipeline_html(
     pipeline_res: Optional[Dict[str, Any]],
     source_text: str,
@@ -2677,6 +2941,36 @@ def build_architecture_pipeline_html(
             current_stage_label = "All Stages Completed"
         final_status_label, prog_cls, dot_cls = "COMPLETED", "prog-passed", "passed"
 
+    py_conv_state = st.session_state.get("rf_py_conv_result")
+    has_pipeline_py = bool(
+        pipeline_res is not None
+        and pipeline_res.get("python_code") is not None
+        and (effective_failed is None or effective_failed > 2)
+    )
+    has_studio_py = bool(
+        py_conv_state is not None
+        and py_conv_state.get("source_code") == source_text
+        and py_conv_state.get("status") == "passed"
+        and py_conv_state.get("python_code") is not None
+    )
+    py_ext_blocked = bool(
+        (effective_failed is not None and effective_failed <= 2)
+        or (
+            py_conv_state is not None
+            and py_conv_state.get("source_code") == source_text
+            and py_conv_state.get("status") == "failed"
+        )
+    )
+    if has_pipeline_py or has_studio_py:
+        py_ext_pill_cls, py_ext_pill_txt = "rf-pill-passed", "✓ READY"
+        py_ext_note = "Standalone .py source generated directly from verified AST (independent of TAC VM)"
+    elif py_ext_blocked:
+        py_ext_pill_cls, py_ext_pill_txt = "rf-pill-failed", "BLOCKED"
+        py_ext_note = "Blocked until Lexical, Syntax, and Semantic checks pass"
+    else:
+        py_ext_pill_cls, py_ext_pill_txt = "rf-pill-pending", "IDLE"
+        py_ext_note = "Available after Stage 03 (Semantics) passes or via 🐍 Python Conversion tab"
+
     nodes_str = "".join(parts)
     return (
         f'<div class="rf-arch-wrapper">'
@@ -2694,6 +2988,14 @@ def build_architecture_pipeline_html(
         f'</div>'
         f'</div>'
         f'<div class="rf-arch-pipeline">{nodes_str}</div>'
+        f'<div class="rf-py-ext-bar">'
+        f'<div class="rf-py-ext-left">'
+        f'<span class="rf-py-ext-badge">STAGE 06 EXTENSION</span>'
+        f'<span>🐍 Python Target Generator</span>'
+        f'<span style="color: var(--text-secondary); font-weight: 400;">— {html.escape(py_ext_note)}</span>'
+        f'</div>'
+        f'<div><span class="rf-arch-node-pill {py_ext_pill_cls}"><span class="rf-pill-dot"></span>{py_ext_pill_txt}</span></div>'
+        f'</div>'
         f'<div class="rf-arch-progress-footer">'
         f'<div class="rf-arch-progress-track"><div class="rf-arch-progress-fill {prog_cls}" style="width: {progress_pct}%;"></div></div>'
         f'<div class="rf-arch-progress-meta">'
@@ -2710,6 +3012,12 @@ def build_architecture_pipeline_html(
 # -------------------------------------------------------------
 if "pipeline_results" not in st.session_state:
     st.session_state["pipeline_results"] = None
+if "rf_py_conv_result" not in st.session_state:
+    st.session_state["rf_py_conv_result"] = None
+if "rf_py_copy_confirmed" not in st.session_state:
+    st.session_state["rf_py_copy_confirmed"] = False
+if "rf_py_download_prepared" not in st.session_state:
+    st.session_state["rf_py_download_prepared"] = None
 if "rf_selected_stage" not in st.session_state:
     st.session_state["rf_selected_stage"] = "source"
 if st.session_state["rf_selected_stage"] not in PIPELINE_STAGE_BY_ID:
@@ -2756,6 +3064,9 @@ if "last_selected_example" not in st.session_state:
 elif st.session_state["last_selected_example"] != selected_example_name:
     st.session_state["last_selected_example"] = selected_example_name
     st.session_state["pipeline_results"] = None
+    st.session_state["rf_py_conv_result"] = None
+    st.session_state["rf_py_copy_confirmed"] = False
+    st.session_state["rf_py_download_prepared"] = None
     example_changed = True
 
 default_code = (
@@ -3223,6 +3534,9 @@ def _reset_editor_callback(reset_text: str) -> None:
     """Restore editor source buffer and clear stale compilation results before widget instantiation."""
     st.session_state["rf_source_code"] = reset_text
     st.session_state["pipeline_results"] = None
+    st.session_state["rf_py_conv_result"] = None
+    st.session_state["rf_py_copy_confirmed"] = False
+    st.session_state["rf_py_download_prepared"] = None
 
 
 with btn_col4:
@@ -3238,6 +3552,9 @@ with btn_col4:
 
 if clear_btn:
     st.session_state["pipeline_results"] = None
+    st.session_state["rf_py_conv_result"] = None
+    st.session_state["rf_py_copy_confirmed"] = False
+    st.session_state["rf_py_download_prepared"] = None
     st.rerun()
 
 # Distinct Compile vs Execution Workflow Banner
@@ -3344,13 +3661,34 @@ with step_col3:
         step_hint = "Click any stage below to inspect its role, or use Start Step-by-Step to execute stage by stage."
     st.caption(f"Interactive Control: {step_hint}")
 
-# Invalidate stale compilation/step results immediately when editor buffer changed
-if (
+# Invalidate stale compilation/step results and Python conversion outputs when editor/inputs changed
+_any_compile_or_convert_action = bool(
+    compile_and_run_btn
+    or compile_only_btn
+    or start_step_btn
+    or step_next_btn
+    or st.session_state.get("rf_py_convert_btn")
+)
+_py_conv_existing = st.session_state.get("rf_py_conv_result")
+_py_conv_stale = bool(
+    _py_conv_existing is not None
+    and (
+        _py_conv_existing.get("source_code") != source_code
+        or _py_conv_existing.get("input_types") != input_types
+    )
+)
+_pipeline_stale = bool(
     pipeline_results is not None
-    and not (compile_and_run_btn or compile_only_btn or start_step_btn or step_next_btn)
     and pipeline_results.get("source_code") != source_code
-):
-    st.session_state["pipeline_results"] = None
+)
+
+if (not _any_compile_or_convert_action) and (_pipeline_stale or _py_conv_stale):
+    if _pipeline_stale:
+        st.session_state["pipeline_results"] = None
+    if _py_conv_stale:
+        st.session_state["rf_py_conv_result"] = None
+        st.session_state["rf_py_copy_confirmed"] = False
+        st.session_state["rf_py_download_prepared"] = None
     st.rerun()
 
 # -------------------------------------------------------------
@@ -3413,6 +3751,13 @@ if compile_and_run_btn or compile_only_btn or start_step_btn:
         ),
     )
     st.session_state["pipeline_results"] = results
+    synced_py = _sync_py_result_from_pipeline(results, input_types, active_file_label)
+    if synced_py is not None:
+        st.session_state["rf_py_conv_result"] = synced_py
+    elif not start_step_btn:
+        st.session_state["rf_py_conv_result"] = None
+    st.session_state["rf_py_copy_confirmed"] = False
+    st.session_state["rf_py_download_prepared"] = None
     st.rerun()
 
 elif step_next_btn and pipeline_results is not None:
@@ -3433,6 +3778,9 @@ elif step_next_btn and pipeline_results is not None:
             _run_single_stage(next_idx, results, input_types, runtime_inputs)
             st.session_state["rf_selected_stage"] = PIPELINE_STAGE_ORDER[next_idx + 1]
         st.session_state["pipeline_results"] = results
+        synced_py = _sync_py_result_from_pipeline(results, input_types, active_file_label)
+        if synced_py is not None:
+            st.session_state["rf_py_conv_result"] = synced_py
         st.rerun()
 
 # -------------------------------------------------------------
@@ -4389,6 +4737,7 @@ tab_labels = [
     get_tab_title(4, "⚡", "Optimizer"),
     get_tab_title(5, "📦", "Codegen"),
     get_tab_title(6, "🚀", "Execution"),
+    "🐍 Python Conversion",
 ]
 
 tabs = st.tabs(tab_labels)
@@ -4826,3 +5175,262 @@ with tabs[6]:
             if execution_result.trace:
                 with st.expander("📜 Step Trace Up to Runtime Failure"):
                     st.dataframe(execution_result.trace, width="stretch", height=output_df_height)
+
+
+# Tab 8: Python Conversion Studio
+def _on_py_copy_click() -> None:
+    """Mark copy action confirmation in session state without mutating generated Python source."""
+    st.session_state["rf_py_copy_confirmed"] = True
+
+
+def _on_py_download_click(filename: str) -> None:
+    """Record UTF-8 Python file download preparation in session state."""
+    st.session_state["rf_py_download_prepared"] = filename
+
+
+with tabs[7]:
+    target_py_filename = _build_python_filename(active_file_label)
+    py_conv_res = st.session_state.get("rf_py_conv_result")
+    # Guard strictly against stale source or mismatched external input declarations
+    if py_conv_res is not None and (
+        py_conv_res.get("source_code") != active_source_text
+        or py_conv_res.get("input_types") != input_types
+    ):
+        py_conv_res = None
+
+    conv_status_text = "READY"
+    conv_status_pill = "rf-pill-pending"
+    conv_bar_cls = ""
+    if py_conv_res is not None:
+        if py_conv_res.get("status") == "passed" and py_conv_res.get("python_code") is not None:
+            conv_status_text = "✓ CONVERTED"
+            conv_status_pill = "rf-pill-passed"
+            conv_bar_cls = "is-passed"
+        else:
+            conv_status_text = "✕ FAILED"
+            conv_status_pill = "rf-pill-failed"
+            conv_bar_cls = "is-failed"
+
+    render_html(
+        f"""
+        <div class="rf-stage-header">
+            <div class="rf-stage-title-wrap">
+                <span class="rf-stage-chip">STAGE 06 EXTENSION</span>
+                <div>
+                    <h3 class="rf-stage-heading">🐍 Python Conversion Studio</h3>
+                    <p class="rf-stage-desc">Generates clean, standalone Python source code directly from the validated RuleFlow AST—distinct from TAC VM target generation.</p>
+                </div>
+            </div>
+            <div>
+                <span class="rf-arch-node-pill {conv_status_pill}">{conv_status_text}</span>
+            </div>
+        </div>
+        <div class="rf-py-status-bar {conv_bar_cls}">
+            <div class="rf-py-meta-row">
+                <span>Source File: <strong>{html.escape(active_file_label)}</strong></span>
+                <span>Target Output: <strong>{html.escape(target_py_filename)}</strong></span>
+                <span>Encoding: <strong>UTF-8</strong></span>
+                <span>Declared Inputs: <strong>{len(input_types)}</strong></span>
+            </div>
+            <div class="rf-py-meta-row">
+                <span>Pipeline Scope: <strong>Lexer → Parser → Semantics → PythonCodeGenerator</strong></span>
+            </div>
+        </div>
+        """
+    )
+
+    py_code_output: Optional[str] = (
+        py_conv_res.get("python_code")
+        if py_conv_res is not None and py_conv_res.get("status") == "passed"
+        else None
+    )
+    has_valid_py = py_code_output is not None
+
+    ctrl_c1, ctrl_c2, ctrl_c3, ctrl_c4 = st.columns([2.1, 1.6, 1.9, 4.4])
+    with ctrl_c1:
+        convert_py_btn = st.button(
+            "🐍 Convert to Python",
+            key="rf_py_convert_btn",
+            type="primary",
+            width="stretch",
+            help="Validate RuleFlow source through Lexical, Syntax, and Semantic checks and generate Python code.",
+        )
+    with ctrl_c2:
+        copy_py_btn = st.button(
+            "📋 Copy Code",
+            key="rf_py_copy_btn",
+            type="secondary",
+            disabled=(not has_valid_py),
+            width="stretch",
+            on_click=_on_py_copy_click,
+            help="Confirm and open the exact UTF-8 copy buffer for the generated Python code.",
+        )
+    with ctrl_c3:
+        download_py_bytes = (py_code_output or "").encode("utf-8")
+        st.download_button(
+            label="⬇️ Download Python File",
+            data=download_py_bytes,
+            file_name=target_py_filename,
+            mime="text/x-python",
+            key="rf_py_download_btn",
+            type="secondary",
+            disabled=(not has_valid_py),
+            width="stretch",
+            on_click=_on_py_download_click,
+            args=(target_py_filename,),
+            help=f"Download generated Python source as {target_py_filename} (UTF-8).",
+        )
+    with ctrl_c4:
+        py_view_mode = st.radio(
+            "Python View Mode",
+            options=["🐍 Python Output Only", "🔀 Side-by-Side Comparison"],
+            index=0,
+            horizontal=True,
+            key="rf_py_view_mode",
+            label_visibility="collapsed",
+        )
+
+    if convert_py_btn:
+        with st.spinner("Validating RuleFlow DSL and generating Python source..."):
+            new_py_res = _run_python_conversion_workflow(
+                active_source_text, input_types, active_file_label
+            )
+        st.session_state["rf_py_conv_result"] = new_py_res
+        st.session_state["rf_py_copy_confirmed"] = False
+        st.session_state["rf_py_download_prepared"] = None
+        st.rerun()
+
+    py_viewer_height = 460 if expand_output else 320
+
+    if py_conv_res is None:
+        if py_view_mode == "🔀 Side-by-Side Comparison":
+            col_dsl, col_py = st.columns(2)
+            with col_dsl:
+                st.caption(f"📄 Original RuleFlow DSL • `{active_file_label}`")
+                render_html(
+                    highlight_ruleflow_html(
+                        active_source_text,
+                        max_height=py_viewer_height,
+                        min_height=py_viewer_height,
+                        theme=active_theme,
+                    )
+                )
+            with col_py:
+                st.caption(f"🐍 Generated Python • `{target_py_filename}`")
+                render_empty_stage(
+                    "🐍",
+                    "Ready to Convert RuleFlow to Python",
+                    "Click <b>🐍 Convert to Python</b> above to validate the current RuleFlow source and view generated Python side-by-side.",
+                )
+        else:
+            render_empty_stage(
+                "🐍",
+                "Ready to Convert RuleFlow to Python",
+                "Click <b>🐍 Convert to Python</b> above to run Lexical, Syntax, and Semantic verification and generate standalone Python code.",
+            )
+
+    elif py_conv_res.get("status") != "passed" or py_code_output is None:
+        fail_stage_label = py_conv_res.get("failed_stage_name") or "Compilation"
+        py_err_msg = py_conv_res.get("error_message") or "Conversion blocked by compiler diagnostics."
+        py_diags = py_conv_res.get("diagnostics") or []
+        st.error(
+            f"❌ Python conversion could not be completed because **{fail_stage_label}** failed. "
+            "Fix the diagnostics below and click **🐍 Convert to Python** again."
+        )
+
+        def _render_py_failure_diagnostics() -> None:
+            if py_diags:
+                for d_item in py_diags:
+                    line_s = f"Line {d_item.line}" if d_item.line is not None else "Line ?"
+                    col_s = f"Col {d_item.column}" if d_item.column is not None else "Col ?"
+                    cat_s = d_item.category.value if d_item.category else "Compiler Diagnostic"
+                    sug_s = html.escape(str(d_item.suggestion)) if d_item.suggestion else ""
+                    render_html(
+                        f"""
+                        <div class="rf-diag-card">
+                            <div class="rf-diag-header">
+                                <span class="rf-diag-code">[{html.escape(str(d_item.code))}]</span>
+                                <span class="rf-diag-loc">{html.escape(str(cat_s))} • {html.escape(line_s)}, {html.escape(col_s)} • {html.escape(str(d_item.severity.value))}</span>
+                            </div>
+                            <div class="rf-diag-msg">{html.escape(str(d_item.message))}</div>
+                            {"<div class='rf-diag-suggestion'>💡 <b>Suggestion:</b> " + sug_s + "</div>" if sug_s else ""}
+                        </div>
+                        """
+                    )
+                    ctx = DiagnosticFormatter.format(d_item, active_source_text)
+                    st.code(ctx, language="text")
+            else:
+                st.code(py_err_msg, language="text")
+
+        if py_view_mode == "🔀 Side-by-Side Comparison":
+            col_dsl, col_py = st.columns(2)
+            with col_dsl:
+                st.caption(f"📄 Original RuleFlow DSL • `{active_file_label}`")
+                render_html(
+                    highlight_ruleflow_html(
+                        active_source_text,
+                        max_height=py_viewer_height,
+                        min_height=py_viewer_height,
+                        theme=active_theme,
+                    )
+                )
+            with col_py:
+                st.caption(f"🐍 Conversion Blocked • Diagnostics")
+                _render_py_failure_diagnostics()
+        else:
+            _render_py_failure_diagnostics()
+
+    else:
+        py_lines = len(py_code_output.splitlines())
+        py_bytes_len = len(py_code_output.encode("utf-8"))
+        st.success(
+            f"✅ Python conversion succeeded for `{active_file_label}` → `{target_py_filename}` "
+            f"({py_lines} line(s), {py_bytes_len} UTF-8 bytes)."
+        )
+
+        if st.session_state.get("rf_py_copy_confirmed"):
+            st.info(
+                f"📋 **Copy Ready:** Exact Python output for `{target_py_filename}` ({py_lines} lines) — "
+                "click the copy icon in the top-right corner of the Python viewer or copy directly from the raw UTF-8 box below."
+            )
+            st.text_area(
+                "Copyable Python Buffer",
+                value=py_code_output,
+                height=140,
+                key="rf_py_copy_buffer_view",
+            )
+
+        prepared_fname = st.session_state.get("rf_py_download_prepared")
+        if prepared_fname:
+            st.info(f"⬇️ Download prepared for `{prepared_fname}` ({py_bytes_len} UTF-8 bytes).")
+
+        if py_view_mode == "🔀 Side-by-Side Comparison":
+            col_dsl, col_py = st.columns(2)
+            with col_dsl:
+                st.caption(f"📄 Original RuleFlow DSL • `{active_file_label}`")
+                render_html(
+                    highlight_ruleflow_html(
+                        active_source_text,
+                        max_height=py_viewer_height,
+                        min_height=py_viewer_height,
+                        theme=active_theme,
+                    )
+                )
+            with col_py:
+                st.caption(f"🐍 Generated Python • `{target_py_filename}` ({py_lines} lines)")
+                st.code(
+                    py_code_output,
+                    language="python",
+                    line_numbers=True,
+                    height=py_viewer_height,
+                )
+        else:
+            st.caption(
+                f"🐍 Generated Python Source (`{target_py_filename}` • {py_lines} line(s) • {py_bytes_len} bytes UTF-8)"
+            )
+            st.code(
+                py_code_output,
+                language="python",
+                line_numbers=True,
+                height=py_viewer_height,
+            )
