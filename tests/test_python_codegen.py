@@ -361,7 +361,8 @@ def test_input_and_output_conversions(tmp_path):
     assert "int(input(" in py_code
     assert "float(input(" in py_code
     assert "tag = input(" in py_code
-    assert ".strip().lower() in ('true', '1', 'yes')" in py_code
+    assert "def _rf_parse_bool(" in py_code
+    assert "_rf_parse_bool(input(" in py_code
     assert "if 'conditional_flag' in locals():" in py_code
 
     # Case A: enabled = true, count = 15 (conditional_flag defined)
@@ -746,3 +747,221 @@ def test_differential_negative_math_rounding_nested_if_and_multi_rule(tmp_path):
             assert float(py_out[k]) == pytest.approx(vm_val)
         else:
             assert py_out[k] == str(vm_val)
+
+
+def test_phase4_min_max_mixed_types_and_multi_args(tmp_path):
+    """Phase 4.1: Mixed INTEGER/DECIMAL MIN/MAX widen to float like TACInterpreter and support 3+ args."""
+    source = """
+    RULE MinMaxTypes:
+        min_mixed_int_wins = MIN(5, 10.0)
+        max_mixed_int_wins = MAX(10, 5.0)
+        min_same_int = MIN(4, 9)
+        max_same_int = MAX(4, 9)
+        min_same_dec = MIN(4.0, 9.0)
+        max_same_dec = MAX(4.0, 9.0)
+    END
+    """
+    vm = _compile_ruleflow_vm(source)
+    py_code = PythonCodeGenerator.from_source(source)
+    assert "def _rf_min(*args):" in py_code
+    assert "def _rf_max(*args):" in py_code
+
+    py_out = _run_generated_python(tmp_path, py_code, name="min_max_types.py")
+    # Strict string representation check verifies BOTH value and int vs float type match!
+    assert py_out["min_mixed_int_wins"] == str(vm["outputs"]["min_mixed_int_wins"]) == "5.0"
+    assert py_out["max_mixed_int_wins"] == str(vm["outputs"]["max_mixed_int_wins"]) == "10.0"
+    assert py_out["min_same_int"] == str(vm["outputs"]["min_same_int"]) == "4"
+    assert py_out["max_same_int"] == str(vm["outputs"]["max_same_int"]) == "9"
+    assert py_out["min_same_dec"] == str(vm["outputs"]["min_same_dec"]) == "4.0"
+    assert py_out["max_same_dec"] == str(vm["outputs"]["max_same_dec"]) == "9.0"
+
+    # Multi-argument MIN and MAX directly via AST
+    from ruleflow.ast.nodes import AssignmentNode, FunctionCallNode, RuleDeclarationNode
+
+    multi_ast = ProgramNode(
+        statements=[
+            RuleDeclarationNode(
+                name="Multi",
+                body=[
+                    AssignmentNode(
+                        "m_mixed",
+                        FunctionCallNode(
+                            "MIN",
+                            [LiteralNode(10, "INTEGER"), LiteralNode(3, "INTEGER"), LiteralNode(7.5, "DECIMAL")],
+                        ),
+                    ),
+                    AssignmentNode(
+                        "x_int",
+                        FunctionCallNode(
+                            "MAX",
+                            [LiteralNode(1, "INTEGER"), LiteralNode(9, "INTEGER"), LiteralNode(4, "INTEGER")],
+                        ),
+                    ),
+                ],
+            )
+        ]
+    )
+    multi_py = PythonCodeGenerator(multi_ast).generate()
+    multi_out = _run_generated_python(tmp_path, multi_py, name="min_max_multi.py")
+    assert multi_out["m_mixed"] == "3.0"
+    assert multi_out["x_int"] == "9"
+
+
+def test_phase4_boolean_input_validation_valid_and_invalid(tmp_path):
+    """Phase 4.2: BOOLEAN CLI input accepts 'true'/'false' (case-insensitive) and rejects invalid tokens like Executor."""
+    source = """
+    RULE BoolCheck:
+        out_flag = is_enabled
+    END
+    """
+    in_types = {"is_enabled": "BOOLEAN"}
+    py_code = PythonCodeGenerator.from_source(source, input_types=in_types)
+    assert "def _rf_parse_bool(" in py_code
+
+    # Valid true/false case variants
+    for raw_in, expected_py, expected_vm_val in [
+        ("true", "True", True),
+        ("TRUE", "True", True),
+        (" True ", "True", True),
+        ("false", "False", False),
+        ("FALSE", "False", False),
+        (" False ", "False", False),
+    ]:
+        vm = _compile_ruleflow_vm(source, input_types=in_types, runtime_inputs={"is_enabled": expected_vm_val})
+        py_out = _run_generated_python(tmp_path, py_code, stdin_lines=[raw_in], name="bool_ok.py")
+        assert py_out["out_flag"] == expected_py == str(vm["outputs"]["out_flag"])
+
+    # Invalid boolean representations rejected by both Executor and generated Python
+    py_file = tmp_path / "bool_bad.py"
+    py_file.write_text(py_code, encoding="utf-8")
+
+    for invalid_cli, invalid_vm in [("1", 1), ("0", 0), ("yes", "yes"), ("invalid", "invalid"), ("", "")]:
+        tokens = Lexer(source).tokenize()
+        parsed_ast = Parser(tokens, source_code=source, recovery=False).parse()
+        analyzer = SemanticAnalyzer(parsed_ast, input_types=in_types, source_code=source, recovery=False)
+        analyzer.analyze()
+        target_code = CodeGenerator(Optimizer(IRGenerator(parsed_ast).generate()).optimize()).generate()
+        vm_err = Executor(target_code, symbol_table=analyzer.symbol_table).execute({"is_enabled": invalid_vm})
+        assert vm_err.status == "failed"
+
+        proc = subprocess.run(
+            [sys.executable, str(py_file)],
+            input=f"{invalid_cli}\n",
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        assert proc.returncode != 0
+        assert "Invalid BOOLEAN input" in proc.stderr
+
+
+def test_phase4_while_loop_nested_and_step_limit(tmp_path):
+    """Phase 4.3: Nested loops share global step guard matching TACInterpreter 10,000-step limit."""
+    # 1. Valid nested loop well under limit
+    nested_ok_src = """
+    RULE NestedLoopsOk:
+        i = 0
+        total = 0
+        WHILE i < 10 DO
+            j = 0
+            WHILE j < 5 DO
+                total = total + 1
+                j = j + 1
+            END
+            i = i + 1
+        END
+    END
+    """
+    vm_ok = _compile_ruleflow_vm(nested_ok_src)
+    py_ok = PythonCodeGenerator.from_source(nested_ok_src)
+    assert "_rf_check_step_limit()" in py_ok
+    out_ok = _run_generated_python(tmp_path, py_ok, name="nested_loop_ok.py")
+    assert int(out_ok["total"]) == vm_ok["outputs"]["total"] == 50
+
+    # 2. Infinite loop hits 10,000-step limit in both VM and generated Python
+    inf_src = """
+    RULE InfiniteLoop:
+        x = 0
+        WHILE 1 == 1 DO
+            x = x + 1
+        END
+    END
+    """
+    tokens = Lexer(inf_src).tokenize()
+    inf_ast = Parser(tokens, source_code=inf_src, recovery=False).parse()
+    analyzer = SemanticAnalyzer(inf_ast, source_code=inf_src, recovery=False)
+    analyzer.analyze()
+    target_code = CodeGenerator(Optimizer(IRGenerator(inf_ast).generate()).optimize()).generate()
+    vm_inf = Executor(target_code, symbol_table=analyzer.symbol_table).execute({})
+    assert vm_inf.status == "failed"
+    assert "Execution step limit exceeded" in (vm_inf.error or "")
+
+    py_inf = PythonCodeGenerator.from_source(inf_src)
+    py_inf_file = tmp_path / "infinite_loop.py"
+    py_inf_file.write_text(py_inf, encoding="utf-8")
+    proc_inf = subprocess.run(
+        [sys.executable, str(py_inf_file)],
+        text=True,
+        capture_output=True,
+        timeout=10,
+    )
+    assert proc_inf.returncode != 0
+    assert "Execution step limit exceeded (10000 steps)" in proc_inf.stderr
+
+    # 3. Nested loops whose combined iterations exceed 10,000 global budget terminate cleanly
+    nested_limit_src = """
+    RULE NestedLimitExceeded:
+        outer = 0
+        hits = 0
+        WHILE outer < 200 DO
+            inner = 0
+            WHILE inner < 60 DO
+                hits = hits + 1
+                inner = inner + 1
+            END
+            outer = outer + 1
+        END
+    END
+    """
+    py_lim = PythonCodeGenerator.from_source(nested_limit_src)
+    py_lim_file = tmp_path / "nested_limit.py"
+    py_lim_file.write_text(py_lim, encoding="utf-8")
+    proc_lim = subprocess.run(
+        [sys.executable, str(py_lim_file)],
+        text=True,
+        capture_output=True,
+        timeout=10,
+    )
+    assert proc_lim.returncode != 0
+    assert "Execution step limit exceeded (10000 steps)" in proc_lim.stderr
+
+
+def test_phase4_no_unused_helpers_and_helper_name_collision_safety(tmp_path):
+    """Phase 4.4: Unused helpers are omitted, and RuleFlow vars cannot collide with helper symbols."""
+    simple_src = """
+    RULE Simple:
+        x = 5 + 3
+    END
+    """
+    simple_py = PythonCodeGenerator.from_source(simple_src)
+    assert "_rf_min" not in simple_py
+    assert "_rf_max" not in simple_py
+    assert "_rf_parse_bool" not in simple_py
+    assert "_rf_check_step_limit" not in simple_py
+
+    # Variable names colliding with helper identifiers stay isolated cleanly
+    collide_src = """
+    RULE HelperCollision:
+        _rf_min = 42
+        _rf_step_count = 3
+        WHILE _rf_step_count > 0 DO
+            _rf_min = MIN(_rf_min, 100)
+            _rf_step_count = _rf_step_count - 1
+        END
+    END
+    """
+    vm_col = _compile_ruleflow_vm(collide_src)
+    py_col = PythonCodeGenerator.from_source(collide_src)
+    out_col = _run_generated_python(tmp_path, py_col, name="helper_collision.py")
+    assert out_col["_rf_min"] == str(vm_col["outputs"]["_rf_min"]) == "42"
+    assert out_col["_rf_step_count"] == str(vm_col["outputs"]["_rf_step_count"]) == "0"

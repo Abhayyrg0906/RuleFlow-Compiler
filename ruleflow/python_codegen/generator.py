@@ -84,13 +84,24 @@ class PythonCodeGenerator:
 
     BUILTIN_FUNCTION_MAP: Dict[str, str] = {
         "ABS": "abs",
-        "MIN": "min",
-        "MAX": "max",
+        "MIN": "_rf_min",
+        "MAX": "_rf_max",
         "ROUND": "round",
         "LENGTH": "len",
     }
 
-    PYTHON_BUILTIN_SHADOWS: Set[str] = {"abs", "min", "max", "round", "len"}
+    DEFAULT_MAX_LOOP_STEPS: int = 10000
+
+    GENERATED_HELPER_NAMES: Set[str] = {
+        "_rf_min",
+        "_rf_max",
+        "_rf_parse_bool",
+        "_rf_max_steps",
+        "_rf_step_count",
+        "_rf_check_step_limit",
+    }
+
+    PYTHON_BUILTIN_SHADOWS: Set[str] = {"abs", "min", "max", "round", "len"} | GENERATED_HELPER_NAMES
     PYTHON_VAR_RESERVED_BUILTINS: Set[str] = {
         "abs",
         "min",
@@ -104,7 +115,7 @@ class PythonCodeGenerator:
         "input",
         "print",
         "locals",
-    }
+    } | GENERATED_HELPER_NAMES
 
     BINARY_OP_PRECEDENCE: Dict[str, int] = {
         "OR": 1,
@@ -290,9 +301,24 @@ class PythonCodeGenerator:
 
         self._declared_functions = {fn.name for fn in functions}
 
+        # Collect required runtime helpers (emitted ONLY when actually needed)
+        uses_min, uses_max, uses_while = self._scan_feature_usage(target_ast.statements)
+
         # 1. Determine external inputs genuinely read by rules / top statements
         exec_nodes: List[ASTNode] = [*rules, *top_statements]
         external_inputs = self._collect_required_inputs(exec_nodes)
+        uses_bool_input = any(
+            self.input_types.get(v, "STRING") == "BOOLEAN" for v in external_inputs
+        )
+
+        # Emit minimal RuleFlow runtime compatibility helpers where used
+        self._emit_runtime_helpers(
+            uses_min=uses_min,
+            uses_max=uses_max,
+            uses_bool_input=uses_bool_input,
+            uses_while=uses_while,
+        )
+
         if external_inputs:
             self._has_external_inputs = True
             self._emit("")
@@ -429,6 +455,125 @@ class PythonCodeGenerator:
                 ordered.append(name)
         return ordered
 
+    def _scan_feature_usage(self, statements: List[ASTNode]) -> Tuple[bool, bool, bool]:
+        """Scan all AST nodes to determine which minimal runtime helpers are needed."""
+        uses_min = False
+        uses_max = False
+        uses_while = False
+
+        def visit_expr(node: Optional[ASTNode]) -> None:
+            nonlocal uses_min, uses_max
+            if node is None:
+                return
+            if isinstance(node, FunctionCallNode):
+                upper_name = node.name.upper()
+                if upper_name == "MIN":
+                    uses_min = True
+                elif upper_name == "MAX":
+                    uses_max = True
+                for arg in node.args:
+                    visit_expr(arg)
+            elif isinstance(node, BinaryOpNode):
+                visit_expr(node.left)
+                visit_expr(node.right)
+            elif isinstance(node, UnaryOpNode):
+                visit_expr(node.operand)
+
+        def visit_stmt(node: ASTNode) -> None:
+            nonlocal uses_while
+            if isinstance(node, RuleDeclarationNode):
+                for s in node.body:
+                    visit_stmt(s)
+            elif isinstance(node, FunctionDeclarationNode):
+                for s in node.body:
+                    visit_stmt(s)
+            elif isinstance(node, WhileStatementNode):
+                uses_while = True
+                visit_expr(node.condition)
+                for s in node.body:
+                    visit_stmt(s)
+            elif isinstance(node, IfStatementNode):
+                visit_expr(node.condition)
+                for s in node.then_branch:
+                    visit_stmt(s)
+                for el in node.elif_branches:
+                    visit_expr(el.condition)
+                    for s in el.body:
+                        visit_stmt(s)
+                for s in node.else_branch:
+                    visit_stmt(s)
+            elif isinstance(node, AssignmentNode):
+                visit_expr(node.value)
+            elif isinstance(node, ReturnStatementNode):
+                visit_expr(node.expression)
+            else:
+                visit_expr(node)
+
+        for stmt in statements:
+            visit_stmt(stmt)
+
+        return uses_min, uses_max, uses_while
+
+    def _emit_runtime_helpers(
+        self,
+        *,
+        uses_min: bool,
+        uses_max: bool,
+        uses_bool_input: bool,
+        uses_while: bool,
+    ) -> None:
+        """Emit only the RuleFlow compatibility helpers actually referenced by the program."""
+        if not (uses_min or uses_max or uses_bool_input or uses_while):
+            return
+
+        self._emit("")
+        self._emit("# Runtime Compatibility Helpers")
+
+        emitted_block = False
+        if uses_bool_input:
+            self._emit("def _rf_parse_bool(raw_value, var_name='input'):")
+            self._emit("normalized = raw_value.strip().lower()", indent=1)
+            self._emit("if normalized == 'true':", indent=1)
+            self._emit("return True", indent=2)
+            self._emit("if normalized == 'false':", indent=1)
+            self._emit("return False", indent=2)
+            self._emit(
+                "raise ValueError(f\"Invalid BOOLEAN input for '{var_name}': Expected 'true' or 'false', got {raw_value!r}.\")",
+                indent=1,
+            )
+            emitted_block = True
+
+        if uses_min:
+            if emitted_block:
+                self._emit("")
+            self._emit("def _rf_min(*args):")
+            self._emit("res = min(args)", indent=1)
+            self._emit("return float(res) if any(isinstance(a, float) for a in args) else int(res)", indent=1)
+            emitted_block = True
+
+        if uses_max:
+            if emitted_block:
+                self._emit("")
+            self._emit("def _rf_max(*args):")
+            self._emit("res = max(args)", indent=1)
+            self._emit("return float(res) if any(isinstance(a, float) for a in args) else int(res)", indent=1)
+            emitted_block = True
+
+        if uses_while:
+            if emitted_block:
+                self._emit("")
+            self._emit(f"_rf_max_steps = {self.DEFAULT_MAX_LOOP_STEPS}")
+            self._emit("_rf_step_count = 0")
+            self._emit("")
+            self._emit("def _rf_check_step_limit():")
+            self._emit("global _rf_step_count", indent=1)
+            self._emit("_rf_step_count += 1", indent=1)
+            self._emit("if _rf_step_count > _rf_max_steps:", indent=1)
+            self._emit(
+                "raise RuntimeError(f'Execution step limit exceeded ({_rf_max_steps} steps). Potential infinite loop detected.')",
+                indent=2,
+            )
+
     def _format_input_statement(self, var_name: str, var_type: str) -> str:
         safe_var = self._safe_identifier(var_name)
         prompt = f"Enter {var_name} ({var_type}): "
@@ -438,7 +583,7 @@ class PythonCodeGenerator:
             return f"{safe_var} = float(input({prompt!r}))"
         if var_type == "BOOLEAN":
             bool_prompt = f"Enter {var_name} (BOOLEAN, true/false): "
-            return f"{safe_var} = input({bool_prompt!r}).strip().lower() in ('true', '1', 'yes')"
+            return f"{safe_var} = _rf_parse_bool(input({bool_prompt!r}), {var_name!r})"
         return f"{safe_var} = input({prompt!r})"
 
     def _track_assignments(
@@ -605,7 +750,9 @@ class PythonCodeGenerator:
     def _visit_while_statement(self, node: WhileStatementNode, indent: int = 0) -> None:
         cond_code = self._visit_expression(node.condition)
         self._emit(f"while {cond_code}:", indent=indent)
-        self._emit_block(node.body, indent=indent + 1)
+        self._emit("_rf_check_step_limit()", indent=indent + 1)
+        for stmt in node.body:
+            self._visit_statement(stmt, indent=indent + 1)
 
     def _visit_return_statement(self, node: ReturnStatementNode, indent: int = 0) -> None:
         expr_code = self._visit_expression(node.expression)
