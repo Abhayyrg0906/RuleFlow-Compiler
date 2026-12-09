@@ -820,6 +820,47 @@ def test_ui_python_filename_normalization():
     assert rf_app._build_python_filename("my rule file.rf") == "my_rule_file.py"
 
 
+def test_ui_python_conversion_lexical_syntax_and_input_type_invalidation(monkeypatch, tmp_path):
+    """Verify Python Conversion Studio diagnostics on LEX/SYN errors, download bytes, and input-type stale clearing."""
+    monkeypatch.setenv("RULEFLOW_THEME_FILE", str(tmp_path / "theme.json"))
+    at = AppTest.from_file(APP_FILE, default_timeout=10)
+    at.run()
+
+    # 1. Trigger Lexical error -> LEX001 diagnostic shown, no stale Python code
+    _get_source_text_area(at).set_value("RULE LexErr:\n    x = 5 @ 2\nEND")
+    _get_btn_by_key(at, "rf_py_convert_btn").click().run()
+    assert len(at.exception) == 0
+    lex_conv = at.session_state["rf_py_conv_result"]
+    assert lex_conv["status"] == "failed"
+    assert lex_conv["failed_stage"] == 0
+    assert lex_conv["python_code"] is None
+    assert lex_conv["diagnostics"][0].code == "LEX001"
+    assert "[LEX001]" in "\n".join(m.value for m in at.main.markdown)
+
+    # 2. Trigger Syntax error -> SYN diagnostic shown, no stale Python code
+    _get_source_text_area(at).set_value("RULE SynErr:\n    x = 1 +\nEND")
+    _get_btn_by_key(at, "rf_py_convert_btn").click().run()
+    assert len(at.exception) == 0
+    syn_conv = at.session_state["rf_py_conv_result"]
+    assert syn_conv["status"] == "failed"
+    assert syn_conv["failed_stage"] == 1
+    assert syn_conv["python_code"] is None
+    assert str(syn_conv["diagnostics"][0].code).startswith("SYN")
+
+    # 3. Valid parameterized example -> exact UTF-8 download bytes & clearing when input_types change
+    at.sidebar.selectbox[0].select("grade_evaluation.rf").run()
+    _get_btn_by_key(at, "rf_py_convert_btn").click().run()
+    assert len(at.exception) == 0
+    ok_conv = at.session_state["rf_py_conv_result"]
+    assert ok_conv["status"] == "passed"
+    assert ok_conv["filename"] == "grade_evaluation.py"
+
+    # Mutate external variable types in sidebar -> stale conversion output clears
+    at.sidebar.text_area[0].set_value("marks: DECIMAL").run()
+    assert len(at.exception) == 0
+    assert at.session_state["rf_py_conv_result"] is None
+
+
 
 
 

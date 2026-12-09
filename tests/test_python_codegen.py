@@ -581,3 +581,168 @@ def test_ui_python_codegen_integration():
     err_res = at.session_state["pipeline_results"]
     assert err_res["failed_stage"] == 2
     assert err_res["python_code"] is None
+
+
+@pytest.mark.parametrize(
+    "filename,input_types,runtime_inputs,stdin_lines",
+    [
+        ("grade_evaluation.rf", {"marks": "INTEGER"}, {"marks": 95}, ["95"]),
+        ("grade_evaluation.rf", {"marks": "INTEGER"}, {"marks": 65}, ["65"]),
+        ("grade_evaluation.rf", {"marks": "INTEGER"}, {"marks": 40}, ["40"]),
+        (
+            "discount_calculation.rf",
+            {"cart_total": "DECIMAL", "customer_tier": "STRING"},
+            {"cart_total": 50.0, "customer_tier": "BASIC"},
+            ["50.0", "BASIC"],
+        ),
+        ("hello_rule.rf", {"user_age": "INTEGER"}, {"user_age": 12}, ["12"]),
+        (
+            "student_eligibility.rf",
+            {"gpa": "DECIMAL", "attendance": "INTEGER"},
+            {"gpa": 2.8, "attendance": 60},
+            ["2.8", "60"],
+        ),
+    ],
+)
+def test_differential_example_branches_match_vm(
+    tmp_path,
+    filename: str,
+    input_types: Dict[str, str],
+    runtime_inputs: Dict[str, Any],
+    stdin_lines: List[str],
+):
+    """Differential test across alternative IF/ELSE IF/ELSE paths and omitted conditional outputs."""
+    source = (EXAMPLES_DIR / filename).read_text(encoding="utf-8")
+    vm = _compile_ruleflow_vm(source, input_types=input_types, runtime_inputs=runtime_inputs)
+    py_code = PythonCodeGenerator.from_source(source, input_types=input_types)
+    py_out = _run_generated_python(tmp_path, py_code, stdin_lines=stdin_lines, name=f"branch_{filename}.py")
+
+    external_names = set(input_types.keys())
+    computed_vm_keys = {k for k in vm["outputs"] if k not in external_names}
+    assert set(py_out.keys()) == computed_vm_keys
+    for key in computed_vm_keys:
+        vm_val = vm["outputs"][key]
+        if isinstance(vm_val, float):
+            assert float(py_out[key]) == pytest.approx(vm_val)
+        else:
+            assert py_out[key] == str(vm_val)
+
+
+def test_differential_namespace_collision_builtins_and_functions(tmp_path):
+    """Regression: variables named after Python builtins or user functions must not shadow calls."""
+    source = """
+    FUNCTION Score(n: INTEGER) RETURNS INTEGER:
+        min = n - 1
+        max = n + 1
+        RETURN MAX(min, max)
+    END
+
+    RULE CollisionSafe:
+        min = 10
+        max = 25
+        len = 4
+        int = 2
+        Score = Score(5)
+        low = MIN(min, max)
+        high = MAX(min, max)
+        next_score = Score(10)
+        word_len = LENGTH("RuleFlow")
+        prod = len * int
+    END
+    """
+    vm = _compile_ruleflow_vm(source)
+    py_code = PythonCodeGenerator.from_source(source)
+    py_out = _run_generated_python(tmp_path, py_code, name="collision_safe.py")
+
+    for k, vm_val in vm["outputs"].items():
+        assert k in py_out, f"Missing output key '{k}' when testing namespace collision safety"
+        assert py_out[k] == str(vm_val)
+
+
+def test_differential_lowercase_logical_operators():
+    """Verify lowercase 'and'/'or'/'not' AST operators normalize cleanly without raising errors."""
+    prog = ProgramNode(
+        statements=[
+            BinaryOpNode(
+                BinaryOpNode(LiteralNode(True, "BOOLEAN"), "and", LiteralNode(False, "BOOLEAN")),
+                "or",
+                UnaryOpNode("not", LiteralNode(False, "BOOLEAN")),
+            )
+        ]
+    )
+    py_code = PythonCodeGenerator(prog).generate()
+    ast.parse(py_code)
+    assert "(True and False) or not False" in py_code or "True and False or not False" in py_code
+
+
+def test_differential_runtime_zero_division_and_modulo_equivalence(tmp_path):
+    """Both RuleFlow VM and generated Python fail cleanly on runtime division and modulo by zero."""
+    for expr_str, expected_vm_err in [("10 / denom", "Division by zero"), ("10 % denom", "Modulo by zero")]:
+        source = f"""
+        RULE ZeroDiv:
+            denom = 0
+            out = {expr_str}
+        END
+        """
+        tokens = Lexer(source).tokenize()
+        parsed_ast = Parser(tokens, source_code=source, recovery=False).parse()
+        analyzer = SemanticAnalyzer(parsed_ast, source_code=source, recovery=False)
+        analyzer.analyze()
+
+        target_code = CodeGenerator(Optimizer(IRGenerator(parsed_ast).generate()).optimize()).generate()
+        vm_res = Executor(target_code, symbol_table=analyzer.symbol_table).execute({})
+        assert vm_res.status == "failed"
+        assert expected_vm_err in (vm_res.error or "")
+
+        py_code = PythonCodeGenerator.from_source(source)
+        ast.parse(py_code)
+        py_file = tmp_path / "zero_div.py"
+        py_file.write_text(py_code, encoding="utf-8")
+        proc = subprocess.run(
+            [sys.executable, str(py_file)],
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        assert proc.returncode != 0
+        assert "ZeroDivisionError" in proc.stderr
+
+
+def test_differential_negative_math_rounding_nested_if_and_multi_rule(tmp_path):
+    """Verify negative modulo/division, half-even ROUND, nested IF-ELSE definite assignment, and multi-rule state."""
+    source = """
+    RULE FirstRule:
+        neg_mod = -7 % 3
+        neg_div = -15 / 4
+        r_even_2 = ROUND(2.5)
+        r_even_3 = ROUND(3.5)
+        r_neg = ROUND(-2.5)
+
+        level = 9
+        IF level > 5 THEN
+            IF level > 8 THEN
+                bonus = 100
+            ELSE
+                bonus = 50
+            END
+        ELSE
+            bonus = 0
+        END
+        final_bonus = bonus + 15
+    END
+
+    RULE SecondRule:
+        tag = "done"
+        count = 3
+    END
+    """
+    vm = _compile_ruleflow_vm(source)
+    py_code = PythonCodeGenerator.from_source(source)
+    py_out = _run_generated_python(tmp_path, py_code, name="complex_diff.py")
+
+    for k, vm_val in vm["outputs"].items():
+        assert k in py_out
+        if isinstance(vm_val, float):
+            assert float(py_out[k]) == pytest.approx(vm_val)
+        else:
+            assert py_out[k] == str(vm_val)
