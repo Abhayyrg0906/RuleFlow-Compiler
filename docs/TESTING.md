@@ -6,7 +6,7 @@
 
 ## 1. Test Suite Organization (`tests/`)
 
-The suite currently contains **269 automated tests** organized across 10 test modules:
+The suite is organized across 12 test modules covering every compiler phase, differential Python conversion, and UI workflow:
 
 | Test File | Coverage Area |
 |---|---|
@@ -18,8 +18,10 @@ The suite currently contains **269 automated tests** organized across 10 test mo
 | [tests/test_optimizer.py](../tests/test_optimizer.py) | Constant propagation, constant folding (arithmetic, negatives, decimals, booleans, built-ins), dead code elimination, loop safety, and `OPT_DEAD_CODE` warnings |
 | [tests/test_audit_module4.py](../tests/test_audit_module4.py) | Correctness audits: branch constant isolation, jump target validity, IR immutability, strict boolean vs. integer separation, and zero-division preservation |
 | [tests/test_execution.py](../tests/test_execution.py) | End-to-end execution, `TACInterpreter`, `RuntimeEnvironment`, call frames, nested calls, early returns, input validation, step limits, and optimized vs. unoptimized equivalence |
-| [tests/test_diagnostics.py](../tests/test_diagnostics.py) | `DiagnosticFormatter` carets, `DiagnosticReporter`, multi-error recovery, typo suggestions, all 5 diagnostic `.rf` examples, PyArrow DataFrame serialization, and HTML syntax highlighting |
-| [tests/test_ui.py](../tests/test_ui.py) | End-to-end Streamlit UI integration via `AppTest`: initial state, compilation, loops, optimization, empty/comment inputs, diagnostics, reset, example switching, and 9-node architecture HTML safety |
+| [tests/test_python_codegen.py](../tests/test_python_codegen.py) | RuleFlow-to-Python translation (`ast.parse()` validation, standalone subprocess execution, differential VM comparisons across all 10 valid `.rf` examples, `MIN`/`MAX` type widening, `BOOLEAN` validation, `WHILE` step guards, collision safety, and `GEN001` errors) |
+| [tests/test_diagnostics.py](../tests/test_diagnostics.py) | `DiagnosticFormatter` carets, `DiagnosticReporter`, multi-error recovery, typo suggestions, diagnostic `.rf` examples, PyArrow DataFrame serialization, and HTML syntax highlighting |
+| [tests/test_inspector.py](../tests/test_inspector.py) | Read-only interactive Token Inspector category/search filtering and AST Explorer hierarchy/depth guards |
+| [tests/test_ui.py](../tests/test_ui.py) | End-to-end Streamlit UI integration via `AppTest`: initial state, compilation, step-by-step execution, Token Inspector, AST Explorer, Python Conversion Studio (`Convert`, `Copy`, `Download`, side-by-side, stale clearing, diagnostics), and Dual Themes |
 
 ---
 
@@ -42,7 +44,8 @@ The suite currently contains **269 automated tests** organized across 10 test mo
 .\venv\Scripts\pytest.exe tests/test_semantic.py -v
 .\venv\Scripts\pytest.exe tests/test_ir.py tests/test_optimizer.py tests/test_audit_module4.py -v
 .\venv\Scripts\pytest.exe tests/test_execution.py -v
-.\venv\Scripts\pytest.exe tests/test_diagnostics.py -v
+.\venv\Scripts\pytest.exe tests/test_python_codegen.py -v
+.\venv\Scripts\pytest.exe tests/test_diagnostics.py tests/test_inspector.py -v
 .\venv\Scripts\pytest.exe tests/test_ui.py -v
 ```
 

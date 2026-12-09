@@ -965,3 +965,121 @@ def test_phase4_no_unused_helpers_and_helper_name_collision_safety(tmp_path):
     out_col = _run_generated_python(tmp_path, py_col, name="helper_collision.py")
     assert out_col["_rf_min"] == str(vm_col["outputs"]["_rf_min"]) == "42"
     assert out_col["_rf_step_count"] == str(vm_col["outputs"]["_rf_step_count"]) == "0"
+
+
+def test_phase5_standalone_execution_isolated_cwd_and_no_package_deps(tmp_path):
+    """Phase 5.3: Generated .py files run standalone from outside repo root with UTF-8 and zero ruleflow/streamlit deps."""
+    source = """
+    FUNCTION DoubleIt(n: INTEGER) RETURNS INTEGER:
+        RETURN n * 2
+    END
+
+    RULE StandaloneUTF8:
+        note = "RuleFlow λ Status ✓"
+        base = MIN(5, 10.0)
+        res = DoubleIt(count)
+    END
+    """
+    py_code = PythonCodeGenerator.from_source(source, input_types={"count": "INTEGER"})
+    ast.parse(py_code)
+
+    # Confirm zero dependency on internal compiler or UI frameworks
+    assert "import ruleflow" not in py_code
+    assert "from ruleflow" not in py_code
+    assert "streamlit" not in py_code
+    assert "IRGenerator" not in py_code
+    assert "TACInterpreter" not in py_code
+
+    # Consistent 4-space indentation & 2 blank lines between def and Rule section
+    assert "return n * 2\n\n\n# Rule: StandaloneUTF8" in py_code
+
+    standalone_file = tmp_path / "standalone_script.py"
+    standalone_file.write_text(py_code, encoding="utf-8")
+
+    # Run in an isolated working directory completely outside C:\Projects\RuleFlow-Compiler with UTF-8 mode
+    clean_env = {"SYSTEMROOT": r"C:\Windows", "PYTHONUTF8": "1"}
+    proc = subprocess.run(
+        [sys.executable, "-X", "utf8", "-P", str(standalone_file)],
+        input="7\n",
+        cwd=str(tmp_path),
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+        timeout=10,
+        env=clean_env,
+        check=True,
+    )
+    assert "note = RuleFlow λ Status ✓" in proc.stdout
+    assert "base = 5.0" in proc.stdout
+    assert "res = 14" in proc.stdout
+
+
+@pytest.mark.parametrize(
+    "filename,expected_exc",
+    [
+        ("lexical_error.rf", LexerError),
+        ("syntax_error_recovery.rf", ParserError),
+        ("misspelled_function_error.rf", SemanticError),
+        ("multiple_semantic_errors.rf", SemanticError),
+        ("type_mismatch_error.rf", SemanticError),
+        ("undefined_variable_error.rf", SemanticError),
+    ],
+)
+def test_phase5_diagnostic_examples_blocked_from_python_codegen(filename: str, expected_exc):
+    """Phase 5.1: All diagnostic .rf examples with compile errors are rejected prior to Python emission."""
+    source = (EXAMPLES_DIR / filename).read_text(encoding="utf-8")
+    with pytest.raises(expected_exc):
+        PythonCodeGenerator.from_source(source)
+
+
+def test_phase5_runtime_division_example_parity(tmp_path):
+    """Phase 5.1 & 5.5: runtime_division_error.rf generates valid Python that raises ZeroDivisionError matching VM RUN001."""
+    source = (EXAMPLES_DIR / "runtime_division_error.rf").read_text(encoding="utf-8")
+    tokens = Lexer(source).tokenize()
+    parsed = Parser(tokens, source_code=source, recovery=False).parse()
+    analyzer = SemanticAnalyzer(parsed, source_code=source, recovery=False)
+    analyzer.analyze()
+
+    target_code = CodeGenerator(Optimizer(IRGenerator(parsed).generate()).optimize()).generate()
+    vm_res = Executor(target_code, symbol_table=analyzer.symbol_table).execute({})
+    assert vm_res.status == "failed"
+    assert "Division by zero" in (vm_res.error or "")
+
+    py_code = PythonCodeGenerator.from_source(source)
+    ast.parse(py_code)
+    py_file = tmp_path / "runtime_div.py"
+    py_file.write_text(py_code, encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, "-I", str(py_file)],
+        cwd=str(tmp_path),
+        text=True,
+        capture_output=True,
+        timeout=10,
+    )
+    assert proc.returncode != 0
+    assert "ZeroDivisionError" in proc.stderr
+
+
+def test_phase5_multi_rule_shared_state_equivalence(tmp_path):
+    """Phase 5.4: Multiple sequential RULE blocks share inputs/runtime state identically to TACInterpreter."""
+    source = """
+    RULE StageOne:
+        subtotal = base_val + 10
+        base_val = subtotal
+    END
+
+    RULE StageTwo:
+        final_total = base_val * 2
+        adjusted = final_total + 5
+    END
+    """
+    in_types = {"base_val": "INTEGER"}
+    vm = _compile_ruleflow_vm(source, input_types=in_types, runtime_inputs={"base_val": 40})
+    py_code = PythonCodeGenerator.from_source(source, input_types=in_types)
+    py_out = _run_generated_python(tmp_path, py_code, stdin_lines=["40"], name="multi_rule_shared.py")
+
+    assert int(py_out["subtotal"]) == vm["outputs"]["subtotal"] == 50
+    assert int(py_out["base_val"]) == vm["outputs"]["base_val"] == 50
+    assert int(py_out["final_total"]) == vm["outputs"]["final_total"] == 100
+    assert int(py_out["adjusted"]) == vm["outputs"]["adjusted"] == 105
+

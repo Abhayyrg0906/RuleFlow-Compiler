@@ -340,12 +340,18 @@ class PythonCodeGenerator:
 
         # 3. Emit rule execution blocks preserving declaration order
         if rules:
-            for rule_node in rules:
+            if functions:
+                self._emit("")
+            for rule_idx, rule_node in enumerate(rules):
+                if rule_idx > 0:
+                    self._emit("")
                 self._emit("")
                 self._visit_rule_declaration(rule_node, external_inputs)
 
         # 4. Emit any standalone top-level statements (when code exists outside RULE blocks)
         if top_statements:
+            if functions and not rules:
+                self._emit("")
             self._emit("")
             self._emit("# Program Execution")
             assigned_order: List[str] = []

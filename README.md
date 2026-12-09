@@ -43,11 +43,13 @@ Rule-based business logic (eligibility checks, tier discounts, grading policies,
   - Categorized diagnostic codes (`LEX`, `SYN`, `SEM`, `OPT`, `GEN`, `RUN`)
   - Multi-error recovery in parser and semantic analyzer
   - Source snippet caret (`^^^^`) highlighting and Levenshtein-based typo suggestions
+- **RuleFlow to Python Conversion (`ruleflow/python_codegen/`)**:
+  - Converts validated ASTs directly into standalone, dependency-free `.py` source files (gated strictly on Lexer + Parser + Semantic checks)
+  - Dedicated **🐍 Python Conversion** Studio tab with syntax highlighting, side-by-side DSL comparison, UTF-8 copy buffer, and `.py` download
 - **Interactive Streamlit Studio (`app.py`)**:
-  - Live 9-node connected glassmorphism architecture diagram with execution progress bar
+  - Live 9-node connected architecture diagram (+ Stage 06 Python Target Extension) with execution progress bar and Dual Themes (**Obsidian Black** / **Clean Arctic**)
   - Zero-dependency RuleFlow DSL syntax highlighter with line numbers (Interactive, Split, and Syntax views)
-  - Side-by-side Raw vs. Optimized TAC comparison with transformation breakdown
-  - Dark VM instruction disassembler & trace console
+  - Interactive Token Inspector, AST Explorer, side-by-side Raw vs. Optimized TAC comparison, and VM instruction trace console
 
 ---
 
@@ -171,6 +173,9 @@ RuleFlow-Compiler/
 │   ├── codegen/
 │   │   ├── __init__.py
 │   │   └── codegen.py                  # CodeGenerator
+│   ├── python_codegen/
+│   │   ├── __init__.py
+│   │   └── generator.py                # PythonCodeGenerator & PythonCodeGenerationError
 │   ├── execution/
 │   │   ├── __init__.py
 │   │   ├── errors.py                   # ExecutionError
@@ -186,7 +191,7 @@ RuleFlow-Compiler/
 │       ├── reporter.py                 # DiagnosticReporter
 │       └── suggestions.py              # Typo suggestion helpers
 │
-└── tests/                              # Automated test suite (268 tests)
+└── tests/                              # Automated test suite
     ├── __init__.py
     ├── test_audit_module4.py
     ├── test_diagnostics.py
@@ -195,6 +200,7 @@ RuleFlow-Compiler/
     ├── test_lexer.py
     ├── test_optimizer.py
     ├── test_parser.py
+    ├── test_python_codegen.py
     ├── test_semantic.py
     ├── test_structure.py
     └── test_ui.py
@@ -297,11 +303,84 @@ Read the complete grammar, operators, types, and verified examples in [docs/LANG
    - Inspect structured errors with caret highlighting (`^^^^`) and suggestions in the **Diagnostics Panel**.
    - Explore each stage tab: **Lexer**, **Parser**, **Semantics**, **IR Gen**, **Optimizer**, **Codegen**, and **Execution**.
 
+5. **Convert to Python (Optional Standalone Export)**:
+   - Open the **🐍 Python Conversion** tab (or Stage 06 **Codegen**) and click **🐍 Convert to Python**.
+   - Switch between **Python Output Only** and **Side-by-Side Comparison**, copy the UTF-8 buffer, or download `<program>.py` and run it directly with `python <program>.py`.
+
+---
+
+## 🐍 RuleFlow to Python Conversion
+
+Alongside the direct Three-Address Code (TAC) VM, **RuleFlow Compiler Studio** includes a standalone RuleFlow-to-Python translator implemented in [`ruleflow/python_codegen/`](ruleflow/python_codegen/generator.py).
+
+```text
+RuleFlow Source → Lexer → Parser → Semantic Analyzer → PythonCodeGenerator → Standalone .py
+```
+
+### How It Differs from RuleFlow VM Execution
+- **Pipeline Independence**: Python generation traverses the semantically verified AST directly, without executing the TAC IR generator, TAC optimizer, or TAC interpreter.
+- **Standalone Execution**: Generated `.py` scripts use only Python standard syntax (plus minimal self-contained `_rf_*` runtime compatibility helpers when needed) and have zero runtime dependency on `ruleflow` or `streamlit`.
+- **Execution Errors**: While the RuleFlow VM catches runtime errors into `ExecutionResult(status="failed", diagnostic=RUN*)`, generated Python raises native Python exceptions (`ZeroDivisionError`, `ValueError`, `RuntimeError`).
+- **Loop Step Counting**: `TACInterpreter` counts each executed TAC instruction toward `max_steps=10000`, whereas generated Python enforces a global `_rf_max_steps = 10000` ceiling counted once per `while` loop iteration via `_rf_check_step_limit()`. Loops that never terminate still abort cleanly, while finite high-iteration loops can execute more Python iterations than TAC instructions before hitting the limit.
+
+### Supported Constructs & Built-In Mappings
+- **Data Types & Variables**: `INTEGER`, `DECIMAL`, `STRING`, `BOOLEAN`, sequential assignments, conditional assignments (guarded by `'var' in locals()` on output), and automatic variable renaming (`_rf` suffix) on Python keyword/builtin/user-function collisions.
+- **Control Flow & Functions**: `IF / ELSE IF / ELSE / END`, `WHILE ... DO ... END` (with `_rf_check_step_limit()`), top-level `FUNCTION ... RETURNS ... : ... RETURN ... END`, and nested calls.
+- **Expressions**: Arithmetic (`+`, `-`, `*`, `/`, `%`), relational (`==`, `!=`, `<`, `<=`, `>`, `>=`), boolean logic (`AND`, `OR`, `NOT` -> `and`, `or`, `not`), unary (`+`, `-`), and parenthesized precedence.
+- **Built-in Functions**: `ABS` → `abs`, `MIN` → `_rf_min` (widens mixed `int`/`float` results to `float` like RuleFlow), `MAX` → `_rf_max`, `ROUND` → `round`, `LENGTH` → `len`.
+- **External Inputs & Outputs**: Declared/free external inputs map to `int(input(...))`, `float(input(...))`, `input(...)`, and strict `_rf_parse_bool(input(...))` (`'true'`/`'false'`), followed by readable `print('<var> =', <var>)` rule outputs.
+
+### Example: RuleFlow DSL → Generated Python
+Input (`examples/grade_evaluation.rf` with `marks: INTEGER`):
+
+```ruleflow
+RULE GradeEvaluation:
+    IF marks >= 90 THEN
+        grade = "A"
+    ELSE IF marks >= 75 THEN
+        grade = "B"
+    ELSE IF marks >= 60 THEN
+        grade = "C"
+    ELSE
+        grade = "F"
+    END
+END
+```
+
+Generated standalone Python (`grade_evaluation.py`):
+
+```python
+# Generated by RuleFlow Compiler (RuleFlow DSL -> Python)
+
+# External Inputs
+marks = int(input('Enter marks (INTEGER): '))
+print()
+
+# Rule: GradeEvaluation
+if marks >= 90:
+    grade = 'A'
+elif marks >= 75:
+    grade = 'B'
+elif marks >= 60:
+    grade = 'C'
+else:
+    grade = 'F'
+
+# Rule Outputs
+print('grade =', grade)
+```
+
+Run the downloaded file standalone from any terminal:
+
+```powershell
+python grade_evaluation.py
+```
+
 ---
 
 ## 🧪 Testing
 
-Run bytecode validation and the full `pytest` suite (`269` tests across all compiler modules, diagnostics, and Streamlit `AppTest` UI flows):
+Run bytecode validation and the full `pytest` suite across all compiler modules, diagnostics, Python codegen, differential VM tests, and Streamlit `AppTest` UI flows:
 
 ```powershell
 # Verify Python syntax and bytecode compilation across all files
