@@ -17,6 +17,7 @@ from ruleflow.semantic import SemanticAnalyzer, SemanticError
 from ruleflow.ir import IRGenerator
 from ruleflow.optimizer import Optimizer
 from ruleflow.codegen import CodeGenerator
+from ruleflow.python_codegen import PythonCodeGenerationError, PythonCodeGenerator
 from ruleflow.execution import Executor, ExecutionError
 from ruleflow.diagnostics import (
     DiagnosticFormatter,
@@ -2434,6 +2435,19 @@ def _run_single_stage(
                 name: table.to_dict() for name, table in analyzer.symbol_tables.items()
             }
             results["symbol_table"] = analyzer.symbol_table
+            # Generate Python source strictly after Lexer, Parser, and Semantic Analysis succeed
+            try:
+                py_gen = PythonCodeGenerator(
+                    ast=results["ast"],
+                    symbol_tables=results["symbol_tables"],
+                    input_types=input_types,
+                    source_code=source_text,
+                )
+                results["python_code"] = py_gen.generate()
+                results["python_codegen_error"] = None
+            except PythonCodeGenerationError as py_err:
+                results["python_code"] = None
+                results["python_codegen_error"] = str(py_err)
         elif stage_idx == 3:
             ir_gen = IRGenerator(results["ast"])
             results["ir_instructions"] = ir_gen.generate()
@@ -3361,6 +3375,8 @@ if compile_and_run_btn or compile_only_btn or start_step_btn:
         "optimization_log": [],
         "optimization_warnings": [],
         "target_code": None,
+        "python_code": None,
+        "python_codegen_error": None,
         "execution_result": None,
     }
 
@@ -3641,11 +3657,11 @@ def _render_interactive_token_inspector(
         f"({non_eof_count} lexical token(s) + {total_count - non_eof_count} EOF)"
     )
 
-    if non_eof_count == 0:
+    if total_count == 0 or non_eof_count == 0:
         render_empty_stage(
             "🔤",
             "Empty Token Stream",
-            "No non-EOF lexical tokens were emitted (source code is empty or contains only comments/whitespace).",
+            "No lexical tokens were emitted (source code is empty or contains only comments/whitespace).",
         )
         return
 
@@ -4171,7 +4187,7 @@ def _render_stage_inspector(spec: Dict[str, Any]) -> None:
             else:
                 render_empty_stage("📦", "Optimized IR Unavailable", "Stage 05 (Code Optimization) must complete before Code Generation.")
         with io_out_col:
-            render_html('<div class="rf-io-header">Stage Output • Executable Target Code</div>')
+            render_html('<div class="rf-io-header">Stage Output • Executable Target Code &amp; Python</div>')
             if pipeline_results is None or (failed_stage_idx is None and last_completed_idx < 5):
                 render_empty_stage("📦", "Target Code Not Generated", "Run compilation or step through Stage 06 to emit target instructions.")
             elif failed_stage_idx is not None and failed_stage_idx < 5:
@@ -4182,6 +4198,13 @@ def _render_stage_inspector(spec: Dict[str, Any]) -> None:
                 tgt = pipeline_results["target_code"]
                 st.caption(f"Emitted {len(tgt)} executable VM instruction(s).")
                 st.code("\n".join(str(i) for i in tgt) if tgt else "// Empty target stream (no executable rules)", language="text")
+                py_code = pipeline_results.get("python_code")
+                py_err = pipeline_results.get("python_codegen_error")
+                if py_code is not None:
+                    with st.expander(f"🐍 Generated Python Source ({len(py_code.splitlines())} lines)", expanded=True):
+                        st.code(py_code, language="python")
+                elif py_err:
+                    st.error(f"Python Code Generation failed: {py_err}")
 
     elif s_id == "execution":
         with io_in_col:
@@ -4668,13 +4691,32 @@ with tabs[5]:
         st.error(f"Target Code Generation error:\n\n{error_message}")
     elif pipeline_results.get("target_code") is not None:
         target_code = pipeline_results["target_code"]
+        py_code = pipeline_results.get("python_code")
+        py_err = pipeline_results.get("python_codegen_error")
         render_stage_header(5, badge_text=f"{len(target_code)} TARGET INSTRUCTIONS")
 
-        st.caption("Final executable TAC instruction stream dispatched to the virtual machine.")
-        st.code("\n".join(str(inst) for inst in target_code), language="text")
+        tac_subtab, py_subtab = st.tabs(["⚙️ Executable Target TAC", "🐍 Generated Python Code"])
+        with tac_subtab:
+            st.caption("Final executable TAC instruction stream dispatched to the virtual machine.")
+            st.code("\n".join(str(inst) for inst in target_code), language="text")
 
-        with st.expander("View Disassembled Target Instruction Details"):
-            st.dataframe([inst.to_dict() for inst in target_code], width="stretch", height=output_df_height)
+            with st.expander("View Disassembled Target Instruction Details"):
+                st.dataframe([inst.to_dict() for inst in target_code], width="stretch", height=output_df_height)
+
+        with py_subtab:
+            if py_code is not None:
+                st.caption(
+                    f"Readable Python code ({len(py_code.splitlines())} line(s)) generated directly from the verified RuleFlow AST."
+                )
+                st.code(py_code, language="python")
+            elif py_err:
+                st.error(f"Python Code Generation Error:\n\n{py_err}")
+            else:
+                render_empty_stage(
+                    "🐍",
+                    "Python Output Unavailable",
+                    "Python code generation requires Lexical, Syntax, and Semantic Analysis to pass without errors.",
+                )
     else:
         render_stage_header(5, badge_text="PENDING")
         render_empty_stage(
