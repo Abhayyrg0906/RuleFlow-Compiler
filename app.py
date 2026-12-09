@@ -17,6 +17,7 @@ from ruleflow.semantic import SemanticAnalyzer, SemanticError
 from ruleflow.ir import IRGenerator
 from ruleflow.optimizer import Optimizer
 from ruleflow.codegen import CodeGenerator
+from ruleflow.export_studio import build_export_filename, collect_export_artifacts
 from ruleflow.python_codegen import PythonCodeGenerationError, PythonCodeGenerator
 from ruleflow.execution import Executor, ExecutionError
 from ruleflow.diagnostics import (
@@ -2169,6 +2170,46 @@ a:focus-visible {{
     font-family: var(--font-mono);
 }}
 
+/* 11.9 Export Studio Cards */
+.rf-export-card {{
+    background: var(--bg-panel);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    padding: 0.72rem 0.9rem;
+    margin-bottom: 0.45rem;
+    box-shadow: var(--shadow-card);
+}}
+
+.rf-export-card-top {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.25rem;
+}}
+
+.rf-export-card-title {{
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}}
+
+.rf-export-card-desc {{
+    font-size: 0.76rem;
+    color: var(--text-secondary);
+    line-height: 1.4;
+}}
+
+.rf-export-file-chip {{
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    padding: 0.1rem 0.42rem;
+    border-radius: 4px;
+    background: var(--bg-secondary);
+    color: var(--accent-secondary-text);
+    border: 1px solid var(--border-color);
+}}
+
 /* 12. Responsive Breakpoints */
 @media (max-width: 1180px) {{
     .rf-kpi-grid,
@@ -2625,21 +2666,7 @@ def _run_single_stage(
 
 def _build_python_filename(source_label: str) -> str:
     """Derive a clean UTF-8 Python filename from a RuleFlow source label without duplicate extensions."""
-    cleaned = str(source_label or "").strip()
-    if not cleaned or cleaned == "Custom Program":
-        return "custom_rule.py"
-    cleaned = cleaned.replace(" ", "_")
-    lowered = cleaned.lower()
-    if lowered.endswith(".rf"):
-        stem = cleaned[:-3]
-    elif lowered.endswith(".py"):
-        stem = cleaned[:-3]
-    else:
-        stem = Path(cleaned).stem if "." in cleaned else cleaned
-    stem = "".join(ch if (ch.isalnum() or ch in ("_", "-", ".")) else "_" for ch in stem).strip("._")
-    if not stem:
-        stem = "ruleflow_output"
-    return f"{stem}.py"
+    return build_export_filename(source_label, "py")
 
 
 def _run_python_conversion_workflow(
@@ -3505,9 +3532,9 @@ with copy_popover:
 
 # -------------------------------------------------------------
 # Compiler Action Controls
-# Preserve button[0]=Run Pipeline, button[1]=Reset State, button[2]=Compile Only for UI tests
+# Preserve button[0]=Run Pipeline, button[1]=Reset State, button[2]=Compile Only, button[3]=Reset Editor for UI tests
 # -------------------------------------------------------------
-btn_col1, btn_col2, btn_col3, btn_col4, btn_spacer = st.columns([2.3, 1.5, 1.9, 1.7, 2.6])
+btn_col1, btn_col2, btn_col3, btn_col4, btn_col5, btn_spacer = st.columns([2.2, 1.4, 1.7, 1.6, 1.5, 1.6])
 with btn_col1:
     compile_and_run_btn = st.button(
         "⚡ Run Compiler Pipeline",
@@ -3547,7 +3574,22 @@ with btn_col4:
         width="stretch",
         on_click=_reset_editor_callback,
         args=(default_code,),
-        help="Restore editor source code to the selected example default and clear stale results.",
+        help="Reset editor back to the active selected example template and clear stale outputs.",
+    )
+with btn_col5:
+    st.button(
+        "🗑️ Clear Editor",
+        key="rf_clear_editor_btn",
+        type="secondary",
+        disabled=(
+            not source_code
+            and pipeline_results is None
+            and st.session_state.get("rf_py_conv_result") is None
+        ),
+        width="stretch",
+        on_click=_reset_editor_callback,
+        args=("",),
+        help="Clear all RuleFlow source code from the editor and invalidate previous outputs.",
     )
 
 if clear_btn:
@@ -4738,6 +4780,7 @@ tab_labels = [
     get_tab_title(5, "📦", "Codegen"),
     get_tab_title(6, "🚀", "Execution"),
     "🐍 Python Conversion",
+    "📦 Export Studio",
 ]
 
 tabs = st.tabs(tab_labels)
@@ -5434,3 +5477,274 @@ with tabs[7]:
                 line_numbers=True,
                 height=py_viewer_height,
             )
+
+
+# Tab 9: Export Studio
+def _on_export_download_click(artifact_label: str) -> None:
+    """Record prepared UTF-8 export download feedback without modifying state."""
+    st.session_state["rf_export_last_dl"] = artifact_label
+
+
+with tabs[8]:
+    export_bundle = collect_export_artifacts(
+        source_text=active_source_text,
+        source_label=active_file_label,
+        input_types=input_types,
+        pipeline_results=pipeline_results,
+        py_conv_result=st.session_state.get("rf_py_conv_result"),
+    )
+
+    available_slots = [
+        bool(export_bundle["source_text"] is not None),
+        export_bundle["python_code"] is not None,
+        export_bundle["original_tac_text"] is not None,
+        export_bundle["optimized_tac_text"] is not None,
+        export_bundle["diagnostics_text"] is not None,
+        export_bundle["execution_text"] is not None,
+        True,  # compilation summary report reflects current state cleanly
+    ]
+    ready_artifact_count = sum(1 for ok in available_slots if ok)
+
+    render_html(
+        f"""
+        <div class="rf-stage-header">
+            <div class="rf-stage-title-wrap">
+                <span class="rf-stage-chip">EXPORT STUDIO</span>
+                <div>
+                    <h3 class="rf-stage-heading">📦 Export Studio &amp; Project Archive</h3>
+                    <p class="rf-stage-desc">Download verified RuleFlow source, generated Python, TAC intermediate code, diagnostics, execution trace, or a complete project ZIP.</p>
+                </div>
+            </div>
+            <div>
+                <span class="rf-arch-node-pill rf-pill-passed">{ready_artifact_count} / 7 ARTIFACTS READY</span>
+            </div>
+        </div>
+        <div class="rf-py-status-bar">
+            <div class="rf-py-meta-row">
+                <span>Active Program: <strong>{html.escape(active_file_label)}</strong></span>
+                <span>Sanitized Base: <strong>{html.escape(export_bundle["stem"])}</strong></span>
+                <span>Encoding: <strong>UTF-8</strong></span>
+            </div>
+            <div class="rf-py-meta-row">
+                <span>Archive Entries: <strong>{len(export_bundle["zip_paths"])} file(s)</strong></span>
+            </div>
+        </div>
+        """
+    )
+
+    last_dl_note = st.session_state.get("rf_export_last_dl")
+    if last_dl_note:
+        st.success(f"✅ Prepared download: `{last_dl_note}` (UTF-8).")
+
+    # Primary Complete Project ZIP Card
+    render_html(
+        f"""
+        <div class="rf-export-card">
+            <div class="rf-export-card-top">
+                <span class="rf-export-card-title">🗜️ Complete Project ZIP Archive</span>
+                <span class="rf-export-file-chip">{html.escape(export_bundle["zip_filename"])}</span>
+            </div>
+            <div class="rf-export-card-desc">
+                In-memory structured ZIP bundle containing only genuinely available artifacts under <code>RuleFlow_Export/</code> plus <code>README.txt</code>.
+            </div>
+        </div>
+        """
+    )
+    zip_c1, zip_c2 = st.columns([3.0, 7.0])
+    with zip_c1:
+        st.download_button(
+            label="🗜️ Download Complete Project (.zip)",
+            data=export_bundle["zip_bytes"],
+            file_name=export_bundle["zip_filename"],
+            mime="application/zip",
+            key="rf_export_zip_btn",
+            type="primary",
+            width="stretch",
+            on_click=_on_export_download_click,
+            args=(export_bundle["zip_filename"],),
+            help=f"Download {export_bundle['zip_filename']} with verified non-stale compiler outputs.",
+        )
+    with zip_c2:
+        with st.expander(f"📁 Inspect ZIP Contents ({len(export_bundle['zip_paths'])} included)", expanded=False):
+            st.markdown("**Included Archive Paths:**")
+            st.code("\n".join(export_bundle["zip_paths"]), language="text")
+            if export_bundle["omitted_notes"]:
+                st.markdown("**Excluded (Not Executed / Failed Upstream):**")
+                st.code("\n".join(export_bundle["omitted_notes"]), language="text")
+
+    # Individual Export Cards Grid (2 Columns)
+    exp_col1, exp_col2 = st.columns(2)
+
+    with exp_col1:
+        # A. RuleFlow Source (.rf)
+        rf_bytes = export_bundle["source_text"].encode("utf-8")
+        render_html(
+            f"""
+            <div class="rf-export-card">
+                <div class="rf-export-card-top">
+                    <span class="rf-export-card-title">📄 RuleFlow Source</span>
+                    <span class="rf-export-file-chip">{html.escape(export_bundle["rf_filename"])}</span>
+                </div>
+                <div class="rf-export-card-desc">Original editor RuleFlow DSL source preserved verbatim ({len(rf_bytes)} UTF-8 bytes).</div>
+            </div>
+            """
+        )
+        st.download_button(
+            label="⬇️ Download Source (.rf)",
+            data=rf_bytes,
+            file_name=export_bundle["rf_filename"],
+            mime="text/plain",
+            key="rf_export_rf_btn",
+            type="secondary",
+            width="stretch",
+            on_click=_on_export_download_click,
+            args=(export_bundle["rf_filename"],),
+        )
+
+        # C. Intermediate Representation (Original TAC & Optimized TAC)
+        has_raw_tac = export_bundle["original_tac_text"] is not None
+        has_opt_tac = export_bundle["optimized_tac_text"] is not None
+        render_html(
+            f"""
+            <div class="rf-export-card" style="margin-top: 0.55rem;">
+                <div class="rf-export-card-top">
+                    <span class="rf-export-card-title">⚙️ Intermediate Representation (TAC)</span>
+                    <span class="rf-export-file-chip">{"READY" if has_raw_tac else "NOT AVAILABLE"}</span>
+                </div>
+                <div class="rf-export-card-desc">Separate exports for raw AST-lowered TAC and constant-folded optimized TAC.</div>
+            </div>
+            """
+        )
+        tac_dl1, tac_dl2 = st.columns(2)
+        with tac_dl1:
+            st.download_button(
+                label="⬇️ Original TAC (.txt)",
+                data=(export_bundle["original_tac_text"] or "").encode("utf-8"),
+                file_name=export_bundle["original_tac_filename"],
+                mime="text/plain",
+                key="rf_export_raw_tac_btn",
+                type="secondary",
+                disabled=(not has_raw_tac),
+                width="stretch",
+                on_click=_on_export_download_click,
+                args=(export_bundle["original_tac_filename"],),
+            )
+        with tac_dl2:
+            st.download_button(
+                label="⬇️ Optimized TAC (.txt)",
+                data=(export_bundle["optimized_tac_text"] or "").encode("utf-8"),
+                file_name=export_bundle["optimized_tac_filename"],
+                mime="text/plain",
+                key="rf_export_opt_tac_btn",
+                type="secondary",
+                disabled=(not has_opt_tac),
+                width="stretch",
+                on_click=_on_export_download_click,
+                args=(export_bundle["optimized_tac_filename"],),
+            )
+
+        # E. Execution Report
+        has_exec_rep = export_bundle["execution_text"] is not None
+        render_html(
+            f"""
+            <div class="rf-export-card" style="margin-top: 0.55rem;">
+                <div class="rf-export-card-top">
+                    <span class="rf-export-card-title">🚀 Execution Report</span>
+                    <span class="rf-export-file-chip">{"READY" if has_exec_rep else "NOT EXECUTED"}</span>
+                </div>
+                <div class="rf-export-card-desc">Final VM output variables, execution status, runtime errors, and step-by-step trace.</div>
+            </div>
+            """
+        )
+        st.download_button(
+            label="⬇️ Download Execution Report (.txt)",
+            data=(export_bundle["execution_text"] or "").encode("utf-8"),
+            file_name=export_bundle["execution_filename"],
+            mime="text/plain",
+            key="rf_export_exec_btn",
+            type="secondary",
+            disabled=(not has_exec_rep),
+            width="stretch",
+            on_click=_on_export_download_click,
+            args=(export_bundle["execution_filename"],),
+        )
+
+    with exp_col2:
+        # B. Generated Python (.py)
+        has_exp_py = export_bundle["python_code"] is not None
+        render_html(
+            f"""
+            <div class="rf-export-card">
+                <div class="rf-export-card-top">
+                    <span class="rf-export-card-title">🐍 Generated Python</span>
+                    <span class="rf-export-file-chip">{html.escape(export_bundle["py_filename"]) if has_exp_py else "UNAVAILABLE"}</span>
+                </div>
+                <div class="rf-export-card-desc">Standalone converted Python code (available only when Lexical, Syntax, and Semantic checks pass).</div>
+            </div>
+            """
+        )
+        st.download_button(
+            label="⬇️ Download Python (.py)",
+            data=(export_bundle["python_code"] or "").encode("utf-8"),
+            file_name=export_bundle["py_filename"],
+            mime="text/x-python",
+            key="rf_export_py_btn",
+            type="secondary",
+            disabled=(not has_exp_py),
+            width="stretch",
+            on_click=_on_export_download_click,
+            args=(export_bundle["py_filename"],),
+        )
+
+        # D. Compilation Diagnostics
+        has_diag_rep = export_bundle["diagnostics_text"] is not None
+        render_html(
+            f"""
+            <div class="rf-export-card" style="margin-top: 0.55rem;">
+                <div class="rf-export-card-top">
+                    <span class="rf-export-card-title">🛡️ Compilation Diagnostics</span>
+                    <span class="rf-export-file-chip">{"READY" if has_diag_rep else "NOT EXECUTED"}</span>
+                </div>
+                <div class="rf-export-card-desc">Lexical, syntax, semantic, optimization, codegen, and runtime diagnostics with codes &amp; locations.</div>
+            </div>
+            """
+        )
+        st.download_button(
+            label="⬇️ Download Diagnostics (.txt)",
+            data=(export_bundle["diagnostics_text"] or "").encode("utf-8"),
+            file_name=export_bundle["diagnostics_filename"],
+            mime="text/plain",
+            key="rf_export_diag_btn",
+            type="secondary",
+            disabled=(not has_diag_rep),
+            width="stretch",
+            on_click=_on_export_download_click,
+            args=(export_bundle["diagnostics_filename"],),
+        )
+
+        # F. Compilation Summary Report
+        render_html(
+            f"""
+            <div class="rf-export-card" style="margin-top: 0.55rem;">
+                <div class="rf-export-card-top">
+                    <span class="rf-export-card-title">📊 Compilation Summary Report</span>
+                    <span class="rf-export-file-chip">{html.escape(export_bundle["compilation_report_filename"])}</span>
+                </div>
+                <div class="rf-export-card-desc">Comprehensive compiler telemetry summary reporting genuine metrics or Not Executed states.</div>
+            </div>
+            """
+        )
+        st.download_button(
+            label="⬇️ Download Compilation Report (.txt)",
+            data=export_bundle["compilation_report_text"].encode("utf-8"),
+            file_name=export_bundle["compilation_report_filename"],
+            mime="text/plain",
+            key="rf_export_comp_btn",
+            type="secondary",
+            width="stretch",
+            on_click=_on_export_download_click,
+            args=(export_bundle["compilation_report_filename"],),
+        )
+
+    with st.expander("📄 Preview Compilation Summary Report", expanded=False):
+        st.code(export_bundle["compilation_report_text"], language="text")

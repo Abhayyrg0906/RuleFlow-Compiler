@@ -176,6 +176,7 @@ RuleFlow-Compiler/
 │   ├── python_codegen/
 │   │   ├── __init__.py
 │   │   └── generator.py                # PythonCodeGenerator & PythonCodeGenerationError
+│   ├── export_studio.py                # Verified artifact formatting & ZIP export builder
 │   ├── execution/
 │   │   ├── __init__.py
 │   │   ├── errors.py                   # ExecutionError
@@ -196,6 +197,8 @@ RuleFlow-Compiler/
     ├── test_audit_module4.py
     ├── test_diagnostics.py
     ├── test_execution.py
+    ├── test_export_studio.py
+    ├── test_inspector.py
     ├── test_ir.py
     ├── test_lexer.py
     ├── test_optimizer.py
@@ -375,6 +378,35 @@ Run the downloaded file standalone from any terminal:
 ```powershell
 python grade_evaluation.py
 ```
+
+---
+
+## 📦 Compiler Playground & Export Studio
+
+- **Enhanced Compiler Playground (`app.py`)**: Displays the active filename (`<program>.rf` / `custom_rule.rf`), dirty-edit state, **Interactive / Split / Syntax** views, **Reset Editor** (restores active example), **Clear Editor** (`rf_clear_editor_btn`), **Compile Only**, and **Run Compiler Pipeline**, automatically invalidating stale pipeline and conversion results on any source edit or example switch.
+- **Export Studio Tab (`📦 Export Studio`)**: Powered by [`ruleflow/export_studio.py`](ruleflow/export_studio.py), provides UTF-8 downloads for:
+  - Original RuleFlow source (`.rf`)
+  - Generated standalone Python (`.py`, enabled only after verified conversion)
+  - Original TAC (`original_tac.txt`) & Optimized TAC (`optimized_tac.txt`)
+  - Structured Diagnostics (`diagnostics.txt`) & Execution Report (`execution_report.txt`)
+  - Compilation Summary Report (`compilation_report.txt` reporting live counts, semantic/Python/VM status, optimization reduction %, or `Not Available` / `Not Executed`)
+  - In-memory **Complete Project Archive (`<name>_RuleFlow_Export.zip`)**:
+
+```text
+RuleFlow_Export/
+├── source/<program>.rf
+├── python/<program>.py                 # Only if Python conversion succeeded
+├── intermediate/
+│   ├── original_tac.txt                # Only if IR generation succeeded
+│   └── optimized_tac.txt               # Only if Optimization succeeded
+├── reports/
+│   ├── compilation_report.txt          # Only if compilation or conversion ran
+│   ├── diagnostics.txt                 # Only if compilation or conversion ran
+│   └── execution_report.txt            # Only if VM execution ran
+└── README.txt
+```
+
+Failed or skipped stages are omitted from the ZIP archive (no placeholder outputs, secrets, virtual environments, or Git metadata are ever included).
 
 ---
 

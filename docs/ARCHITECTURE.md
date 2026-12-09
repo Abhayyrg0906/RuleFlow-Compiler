@@ -85,9 +85,9 @@ Located in `ruleflow/diagnostics/`, diagnostics unify error and warning reportin
 2. **Connected 9-Node Architecture Visualizer (`build_architecture_pipeline_html`)**:
    - Uses `st.empty()` (`arch_placeholder`) to show live `RUNNING` state transitions with gradient beam animations during compilation, settling into static `✓ PASS` / `✕ FAIL` / `SKIPPED` / `BLOCKED` cards and an accurate `0%`–`100%` execution progress bar when compilation finishes or halts.
    - Uses `clean_html_markup()` to strip line indentation so Streamlit's Markdown parser renders raw HTML cleanly without code-block leakage.
-3. **KPI Strip & Multi-Mode Source Workspace**:
+3. **KPI Strip & Multi-Mode Source Playground**:
    - Displays active source file/line count, pipeline status, diagnostic count, and VM step count.
-   - Offers **Interactive Editor**, **Split View** (live editor + line-numbered syntax preview), and **Syntax View**.
-4. **Diagnostics Panel & 8 Workspace Tabs**:
+   - Offers **Interactive Editor**, **Split View** (live editor + line-numbered syntax preview), and **Syntax View**, plus **Reset Editor** and **Clear Editor** controls with immediate stale-result invalidation.
+4. **Diagnostics Panel & 9 Workspace Tabs**:
    - Renders severity/category cards with caret snippets when errors occur, or a clean status banner when zero diagnostics exist.
-   - Organizes stage outputs into 7 compiler tabs (`01. Lexer` through `07. Execution`) plus the dedicated **`🐍 Python Conversion`** Studio tab (single-pane or side-by-side DSL comparison, UTF-8 copy buffer, and `.py` file export).
+   - Organizes stage outputs into 7 compiler tabs (`01. Lexer` through `07. Execution`), **`🐍 Python Conversion`** Studio (single-pane or side-by-side DSL comparison, UTF-8 copy buffer, `.py` download), and **`📦 Export Studio`** (individual artifact downloads, compilation summary report, and in-memory `RuleFlow_Export.zip` archive via `ruleflow/export_studio.py`).
