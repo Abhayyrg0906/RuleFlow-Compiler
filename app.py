@@ -36,6 +36,17 @@ from ruleflow.testing import (
 )
 from ruleflow.python_codegen import PythonCodeGenerationError, PythonCodeGenerator
 from ruleflow.execution import Executor, ExecutionError
+from ruleflow.workspace import (
+    ArchiveSecurityError,
+    MalformedWorkspaceError,
+    WorkspaceConflictError,
+    WorkspaceError,
+    WorkspaceManager,
+    WorkspaceNotFoundError,
+    WorkspaceValidationError,
+    export_project_zip,
+    import_project_zip,
+)
 from ruleflow.diagnostics import (
     DiagnosticFormatter,
     DiagnosticReporter,
@@ -3051,6 +3062,99 @@ def build_architecture_pipeline_html(
 
 
 # -------------------------------------------------------------
+# Workspace Management Helpers (Server-side Local Storage)
+# -------------------------------------------------------------
+def _get_workspace_manager() -> WorkspaceManager:
+    """Return a WorkspaceManager pointing to RULEFLOW_WORKSPACE_DIR or local workspace/."""
+    return WorkspaceManager()
+
+
+def _invalidate_transient_results() -> None:
+    """Clear compilation, conversion, test-run, and benchmark outputs across switches."""
+    st.session_state["pipeline_results"] = None
+    st.session_state["rf_py_conv_result"] = None
+    st.session_state["rf_py_copy_confirmed"] = False
+    st.session_state["rf_py_download_prepared"] = None
+    st.session_state["rf_test_suite_result"] = None
+    st.session_state["rf_benchmark_result"] = None
+    st.session_state["rf_test_confirm_delete_id"] = None
+
+
+def _apply_workspace_project_load(manager: WorkspaceManager, project_id: str) -> None:
+    """Open *project_id*, restore its active `.rf` source, inputs, and project tests."""
+    manifest = manager.load_project(project_id, mark_opened=True)
+    file_text = manager.read_source_file(manifest.project_id, manifest.active_file)
+    project_tests = manager.load_project_tests(manifest.project_id)
+
+    st.session_state["rf_active_project_id"] = manifest.project_id
+    st.session_state["rf_active_project_name"] = manifest.name
+    st.session_state["rf_active_project_file"] = manifest.active_file
+    st.session_state["rf_saved_file_content"] = file_text
+    st.session_state["_rf_apply_source_code"] = file_text
+    st.session_state["rf_test_cases"] = [tc.to_dict() for tc in project_tests]
+
+    selected_cfg = None
+    if manifest.active_input_config_id:
+        selected_cfg = next(
+            (cfg for cfg in manifest.input_configs if cfg.id == manifest.active_input_config_id),
+            None,
+        )
+    if selected_cfg is None and manifest.input_configs:
+        selected_cfg = manifest.input_configs[0]
+
+    if selected_cfg is not None:
+        st.session_state["_rf_apply_inputs"] = (
+            selected_cfg.raw_inputs_text,
+            selected_cfg.raw_values_text,
+        )
+    else:
+        st.session_state["_rf_apply_inputs"] = ("", "")
+
+    st.session_state["rf_pending_nav"] = None
+    st.session_state["rf_ws_confirm_delete_project_id"] = None
+    st.session_state["rf_ws_confirm_delete_file"] = None
+    _invalidate_transient_results()
+
+
+def _switch_workspace_file(manager: WorkspaceManager, project_id: str, target_file: str) -> None:
+    """Switch active `.rf` file within the active project and restore disk content."""
+    manifest = manager.set_active_file(project_id, target_file)
+    file_text = manager.read_source_file(project_id, manifest.active_file)
+    st.session_state["rf_active_project_file"] = manifest.active_file
+    st.session_state["rf_saved_file_content"] = file_text
+    st.session_state["_rf_apply_source_code"] = file_text
+    st.session_state["rf_pending_nav"] = None
+    st.session_state["rf_ws_confirm_delete_file"] = None
+    _invalidate_transient_results()
+
+
+def _detach_workspace_project() -> None:
+    """Leave active project mode back to standalone example/scratch mode."""
+    st.session_state["rf_active_project_id"] = None
+    st.session_state["rf_active_project_name"] = None
+    st.session_state["rf_active_project_file"] = None
+    st.session_state["rf_saved_file_content"] = None
+    st.session_state["rf_pending_nav"] = None
+    st.session_state["rf_ws_confirm_delete_project_id"] = None
+    st.session_state["rf_ws_confirm_delete_file"] = None
+    st.session_state["rf_test_cases"] = []
+    _invalidate_transient_results()
+
+
+def _sync_tests_to_active_project() -> None:
+    """Persist current session `rf_test_cases` into active project's tests.json if open."""
+    active_pid = st.session_state.get("rf_active_project_id")
+    if not active_pid:
+        return
+    try:
+        manager = _get_workspace_manager()
+        cases = [TestCase.from_dict(item) for item in st.session_state.get("rf_test_cases", [])]
+        manager.save_project_tests(active_pid, cases)
+    except WorkspaceError as exc:
+        st.session_state["rf_ws_notice"] = ("warning", f"Could not persist project test cases: {exc}")
+
+
+# -------------------------------------------------------------
 # Session State Initialization & Sidebar
 # -------------------------------------------------------------
 if "pipeline_results" not in st.session_state:
@@ -3073,6 +3177,22 @@ if "rf_selected_stage" not in st.session_state:
     st.session_state["rf_selected_stage"] = "source"
 if st.session_state["rf_selected_stage"] not in PIPELINE_STAGE_BY_ID:
     st.session_state["rf_selected_stage"] = "source"
+if "rf_active_project_id" not in st.session_state:
+    st.session_state["rf_active_project_id"] = None
+if "rf_active_project_name" not in st.session_state:
+    st.session_state["rf_active_project_name"] = None
+if "rf_active_project_file" not in st.session_state:
+    st.session_state["rf_active_project_file"] = None
+if "rf_saved_file_content" not in st.session_state:
+    st.session_state["rf_saved_file_content"] = None
+if "rf_pending_nav" not in st.session_state:
+    st.session_state["rf_pending_nav"] = None
+if "rf_ws_confirm_delete_project_id" not in st.session_state:
+    st.session_state["rf_ws_confirm_delete_project_id"] = None
+if "rf_ws_confirm_delete_file" not in st.session_state:
+    st.session_state["rf_ws_confirm_delete_file"] = None
+if "rf_ws_notice" not in st.session_state:
+    st.session_state["rf_ws_notice"] = None
 
 with st.sidebar:
     render_html(
@@ -3114,13 +3234,7 @@ if "last_selected_example" not in st.session_state:
     st.session_state["last_selected_example"] = selected_example_name
 elif st.session_state["last_selected_example"] != selected_example_name:
     st.session_state["last_selected_example"] = selected_example_name
-    st.session_state["pipeline_results"] = None
-    st.session_state["rf_py_conv_result"] = None
-    st.session_state["rf_py_copy_confirmed"] = False
-    st.session_state["rf_py_download_prepared"] = None
-    st.session_state["rf_test_suite_result"] = None
-    st.session_state["rf_benchmark_result"] = None
-    st.session_state["rf_test_confirm_delete_id"] = None
+    _detach_workspace_project()
     example_changed = True
 
 default_code = (
@@ -3144,6 +3258,9 @@ if selected_example_name != "Custom Program":
 
 if "rf_source_code" not in st.session_state or example_changed:
     st.session_state["rf_source_code"] = default_code
+
+if "_rf_apply_source_code" in st.session_state:
+    st.session_state["rf_source_code"] = st.session_state.pop("_rf_apply_source_code")
 
 # Intelligent input defaults for parameterized examples
 default_inputs = ""
@@ -3171,11 +3288,23 @@ elif selected_example_name == "Custom Program":
     default_inputs = "score: INTEGER"
     default_values_text = "score = 90"
 
-with st.sidebar.expander("🏷️ External Variable Types", expanded=bool(default_inputs)):
+if "rf_inputs_text" not in st.session_state or example_changed:
+    st.session_state["rf_inputs_text"] = default_inputs
+if "rf_runtime_values_text" not in st.session_state or example_changed:
+    st.session_state["rf_runtime_values_text"] = default_values_text
+if "_rf_apply_inputs" in st.session_state:
+    applied_in, applied_val = st.session_state.pop("_rf_apply_inputs")
+    st.session_state["rf_inputs_text"] = applied_in
+    st.session_state["rf_runtime_values_text"] = applied_val
+
+with st.sidebar.expander(
+    "🏷️ External Variable Types",
+    expanded=bool(st.session_state.get("rf_inputs_text", "").strip()),
+):
     st.caption("Declared input types (`name: TYPE`), one per line.")
     inputs_text = st.text_area(
         "Input Types",
-        value=default_inputs,
+        key="rf_inputs_text",
         height=78,
         label_visibility="collapsed",
         placeholder="e.g.:\ngpa: DECIMAL\nattendance: INTEGER",
@@ -3190,11 +3319,14 @@ for line in inputs_text.strip().splitlines():
         if name and typ:
             input_types[name] = typ
 
-with st.sidebar.expander("🎮 Runtime Input Values", expanded=bool(default_values_text)):
+with st.sidebar.expander(
+    "🎮 Runtime Input Values",
+    expanded=bool(st.session_state.get("rf_runtime_values_text", "").strip()),
+):
     st.caption("Injected values for VM (`name = value`), one per line.")
     runtime_values_input = st.text_area(
         "Runtime Values",
-        value=default_values_text,
+        key="rf_runtime_values_text",
         height=78,
         label_visibility="collapsed",
         placeholder='e.g.:\ngpa = 3.8\nattendance = 85',
@@ -3295,6 +3427,38 @@ with st.sidebar.expander("📘 RuleFlow Reference & Docs", expanded=False):
 """
     )
 
+with st.sidebar:
+    _sb_pid = st.session_state.get("rf_active_project_id")
+    if _sb_pid:
+        _sb_pname = html.escape(st.session_state.get("rf_active_project_name") or "Project")
+        _sb_pfile = html.escape(st.session_state.get("rf_active_project_file") or "main.rf")
+        _sb_dirty = st.session_state.get("rf_source_code", "") != st.session_state.get("rf_saved_file_content", "")
+        _sb_state_badge = "UNSAVED" if _sb_dirty else "SAVED"
+        _sb_state_color = "var(--status-warning)" if _sb_dirty else "var(--status-success)"
+        render_html(
+            f"""
+            <div class="rf-side-project-card" style="margin-top: 0.55rem;">
+                <div class="rf-side-project-title">
+                    <span>🗂️ {_sb_pname}</span>
+                    <span class="rf-side-project-version" style="color:{_sb_state_color};">{_sb_state_badge}</span>
+                </div>
+                <div class="rf-side-project-meta">File: {_sb_pfile} • Server workspace/</div>
+            </div>
+            """
+        )
+    else:
+        render_html(
+            """
+            <div class="rf-side-project-card" style="margin-top: 0.55rem;">
+                <div class="rf-side-project-title">
+                    <span>📄 Standalone Buffer</span>
+                    <span class="rf-side-project-version">SESSION</span>
+                </div>
+                <div class="rf-side-project-meta">Open <b>Project Workspace</b> tab to persist files &amp; tests.</div>
+            </div>
+            """
+        )
+
 # -------------------------------------------------------------
 # Top IDE Header (Separate Compile & Execution Status Indicators)
 # -------------------------------------------------------------
@@ -3384,7 +3548,17 @@ active_source_text = (
     else st.session_state.get("rf_source_code", default_code)
 )
 source_lines_count = len(active_source_text.strip().splitlines()) if active_source_text.strip() else 0
-active_file_label = selected_example_name if selected_example_name != "Custom Program" else "custom_rule.rf"
+_active_proj_id = st.session_state.get("rf_active_project_id")
+_active_proj_name = st.session_state.get("rf_active_project_name")
+_active_proj_file = st.session_state.get("rf_active_project_file")
+if _active_proj_id and _active_proj_file:
+    active_file_label = _active_proj_file
+    active_editor_tab_label = f"{_active_proj_name} / {_active_proj_file}"
+    baseline_code = st.session_state.get("rf_saved_file_content", default_code)
+else:
+    active_file_label = selected_example_name if selected_example_name != "Custom Program" else "custom_rule.rf"
+    active_editor_tab_label = active_file_label
+    baseline_code = default_code
 
 tokens_count = len(pipeline_results["tokens"]) if pipeline_results and pipeline_results.get("tokens") else 0
 ast_nodes_count = _count_ast_nodes(pipeline_results.get("ast")) if pipeline_results else 0
@@ -3535,17 +3709,21 @@ else:  # Syntax View
             label_visibility="collapsed",
         )
 
-is_source_modified = source_code != default_code
+is_source_modified = source_code != baseline_code
 editor_line_count = len(source_code.splitlines()) if source_code else 0
 editor_char_count = len(source_code)
-modified_pill_html = '<span class="rf-editor-dirty-pill">Modified</span>' if is_source_modified else ""
+modified_pill_html = (
+    '<span class="rf-editor-dirty-pill">Unsaved Changes</span>'
+    if (is_source_modified and _active_proj_id)
+    else ('<span class="rf-editor-dirty-pill">Modified</span>' if is_source_modified else "")
+)
 render_html_into(
     chrome_placeholder,
     f"""
     <div class="rf-editor-chrome">
         <div class="rf-editor-tab-active">
             <span class="rf-editor-dot"></span>
-            <span>{html.escape(active_file_label)}</span>
+            <span>{html.escape(active_editor_tab_label)}</span>
             {modified_pill_html}
         </div>
         <div class="rf-editor-meta">RuleFlow DSL • UTF-8 • {editor_line_count} line(s) • {editor_char_count} chars • {editor_height}px</div>
@@ -3602,8 +3780,8 @@ with btn_col4:
         disabled=(not is_source_modified and pipeline_results is None),
         width="stretch",
         on_click=_reset_editor_callback,
-        args=(default_code,),
-        help="Reset editor back to the active selected example template and clear stale outputs.",
+        args=(baseline_code,),
+        help="Reset editor back to the saved project file or selected example template.",
     )
 with btn_col5:
     st.button(
@@ -4834,6 +5012,7 @@ tab_labels = [
     "📦 Export Studio",
     "🧪 Testing Lab",
     "⏱️ Benchmark Studio",
+    "🗂️ Project Workspace",
 ]
 
 tabs = st.tabs(tab_labels)
@@ -5804,6 +5983,35 @@ with tabs[8]:
     with st.expander("📄 Preview Compilation Summary Report", expanded=False):
         st.code(export_bundle["compilation_report_text"], language="text")
 
+    if _active_proj_id:
+        st.markdown("---")
+        try:
+            _proj_zip_name, _proj_zip_bytes = export_project_zip(_get_workspace_manager(), _active_proj_id)
+            render_html(
+                f"""
+                <div class="rf-export-card">
+                    <div class="rf-export-card-top">
+                        <span class="rf-export-card-title">🗂️ Active Workspace Project Bundle (.zip)</span>
+                        <span class="rf-export-file-chip">{html.escape(_proj_zip_name)}</span>
+                    </div>
+                    <div class="rf-export-card-desc">Full persisted RuleFlow project archive including all <code>.rf</code> files, project manifest, saved input configurations, and Testing Lab cases.</div>
+                </div>
+                """
+            )
+            st.download_button(
+                label="⬇️ Download Workspace Project Archive (.zip)",
+                data=_proj_zip_bytes,
+                file_name=_proj_zip_name,
+                mime="application/zip",
+                key="rf_export_ws_project_zip_btn",
+                type="secondary",
+                width="stretch",
+                on_click=_on_export_download_click,
+                args=(_proj_zip_name,),
+            )
+        except WorkspaceError as exc:
+            st.warning(f"Active workspace project archive unavailable: {exc}")
+
 
 # Tab 10: Testing Lab (Test Case Manager & Batch Testing Engine)
 with tabs[9]:
@@ -5999,6 +6207,7 @@ with tabs[9]:
                         updated_dicts.append(new_case.to_dict())
                     st.session_state["rf_test_cases"] = updated_dicts
                     st.session_state["rf_test_suite_result"] = None
+                    _sync_tests_to_active_project()
                     st.session_state["rf_test_last_notice"] = f"Saved test case '{clean_name}'."
                     st.rerun()
 
@@ -6017,6 +6226,7 @@ with tabs[9]:
             updated_dicts = [tc.to_dict() for tc in test_cases_objs] + [copy_case.to_dict()]
             st.session_state["rf_test_cases"] = updated_dicts
             st.session_state["rf_test_suite_result"] = None
+            _sync_tests_to_active_project()
             st.session_state["rf_test_last_notice"] = f"Duplicated '{editing_case.name}'."
             st.rerun()
 
@@ -6035,6 +6245,7 @@ with tabs[9]:
                     st.session_state["rf_test_confirm_delete_id"] = None
                     st.session_state["rf_test_suite_result"] = None
                     st.session_state["rf_tc_last_manage_sel"] = None
+                    _sync_tests_to_active_project()
                     st.rerun()
             with cdel_2:
                 if st.button("Cancel", key="rf_tc_cancel_del_btn", type="secondary", width="stretch"):
@@ -6428,3 +6639,596 @@ with tabs[10]:
                     st.code("\n".join(opt_a.transformations), language="text")
             else:
                 st.caption("No constant folding, propagation, or dead temporary eliminations occurred.")
+
+
+
+# Tab 12: Project Workspace & Persistent Management Studio
+with tabs[11]:
+    ws_manager = _get_workspace_manager()
+    active_pid = st.session_state.get("rf_active_project_id")
+    active_pfile = st.session_state.get("rf_active_project_file")
+    saved_snapshot = st.session_state.get("rf_saved_file_content", "")
+    has_unsaved = bool(active_pid and active_pfile and source_code != saved_snapshot)
+
+    render_html(
+        f"""
+        <div class="rf-stage-header">
+            <div class="rf-stage-title-group">
+                <span class="rf-stage-num-pill">WORKSPACE</span>
+                <h3 class="rf-stage-heading">🗂️ Compiler Project Management &amp; Workspace Studio</h3>
+            </div>
+            <span class="rf-status-pill {"rf-pill-warn" if has_unsaved else ("rf-pill-pass" if active_pid else "rf-pill-idle")}">{"UNSAVED CHANGES" if has_unsaved else ("ACTIVE PROJECT" if active_pid else "STANDALONE MODE")}</span>
+        </div>
+        """
+    )
+    st.caption(
+        f"Server-side persistent local storage (`{ws_manager.root_dir.name}/`): "
+        "manage multi-file `.rf` projects, named input configurations, persisted Testing Lab suites, "
+        "and portable `.zip` project archives across restarts."
+    )
+
+    ws_notice = st.session_state.pop("rf_ws_notice", None)
+    if ws_notice:
+        n_level, n_msg = ws_notice
+        if n_level == "success":
+            st.success(n_msg)
+        elif n_level == "warning":
+            st.warning(n_msg)
+        elif n_level == "error":
+            st.error(n_msg)
+        else:
+            st.info(n_msg)
+
+    # Unsaved Changes Navigation Gate
+    pending_nav = st.session_state.get("rf_pending_nav")
+    if pending_nav:
+        p_action = pending_nav.get("action")
+        p_target = pending_nav.get("target")
+        p_label = pending_nav.get("label", p_target)
+        st.warning(
+            f"You have **unsaved changes** in `{active_pfile}`. "
+            f"Choose whether to save or discard them before continuing to **{p_label}**."
+        )
+        pg_c1, pg_c2, pg_c3, _ = st.columns([2.2, 2.2, 1.5, 4.1])
+        with pg_c1:
+            if st.button("💾 Save & Continue", key="rf_ws_pending_save_btn", type="primary", width="stretch"):
+                try:
+                    ws_manager.save_source_file(active_pid, active_pfile, source_code, set_active=True)
+                    st.session_state["rf_saved_file_content"] = source_code
+                    if p_action == "switch_file":
+                        _switch_workspace_file(ws_manager, active_pid, p_target)
+                        st.session_state["rf_ws_notice"] = ("success", f"Saved '{active_pfile}' and switched to '{p_target}'.")
+                    elif p_action == "open_project":
+                        _apply_workspace_project_load(ws_manager, p_target)
+                        st.session_state["rf_ws_notice"] = ("success", f"Saved '{active_pfile}' and opened project '{p_label}'.")
+                    elif p_action == "close_project":
+                        _detach_workspace_project()
+                        st.session_state["rf_ws_notice"] = ("info", "Saved changes and closed active project.")
+                    st.rerun()
+                except WorkspaceError as exc:
+                    st.error(f"Could not save changes: {exc}")
+        with pg_c2:
+            if st.button("🗑️ Discard & Continue", key="rf_ws_pending_discard_btn", type="secondary", width="stretch"):
+                try:
+                    if p_action == "switch_file":
+                        _switch_workspace_file(ws_manager, active_pid, p_target)
+                        st.session_state["rf_ws_notice"] = ("info", f"Discarded edits and switched to '{p_target}'.")
+                    elif p_action == "open_project":
+                        _apply_workspace_project_load(ws_manager, p_target)
+                        st.session_state["rf_ws_notice"] = ("info", f"Discarded edits and opened project '{p_label}'.")
+                    elif p_action == "close_project":
+                        _detach_workspace_project()
+                        st.session_state["rf_ws_notice"] = ("info", "Discarded changes and returned to Standalone Mode.")
+                    st.rerun()
+                except WorkspaceError as exc:
+                    st.error(f"Navigation failed: {exc}")
+        with pg_c3:
+            if st.button("Cancel", key="rf_ws_pending_cancel_btn", type="secondary", width="stretch"):
+                st.session_state["rf_pending_nav"] = None
+                st.rerun()
+
+    # Load all projects safely (flagging any corrupted directories without crashing)
+    all_summaries = ws_manager.list_projects(include_corrupted=True)
+    valid_summaries = [s for s in all_summaries if not s.is_corrupted]
+    corrupted_summaries = [s for s in all_summaries if s.is_corrupted]
+    recent_summaries = ws_manager.get_recent_projects(limit=5)
+
+    active_manifest = None
+    if active_pid:
+        try:
+            active_manifest = ws_manager.load_project(active_pid, mark_opened=False)
+            st.session_state["rf_active_project_name"] = active_manifest.name
+        except WorkspaceError as exc:
+            st.error(f"Active project '{active_pid}' could not be loaded cleanly: {exc}")
+            _detach_workspace_project()
+            active_pid = None
+
+    # Active Project Overview Bar
+    if active_manifest is not None:
+        _ap_tests = st.session_state.get("rf_test_cases", [])
+        ap_c1, ap_c2, ap_c3, ap_c4, ap_c5, ap_c6 = st.columns([2.2, 1.5, 1.5, 1.4, 1.4, 2.0])
+        with ap_c1:
+            st.metric("Active Project", active_manifest.name)
+        with ap_c2:
+            st.metric("Active File", active_manifest.active_file)
+        with ap_c3:
+            st.metric("Files / Configs", f"{len(active_manifest.source_files)} / {len(active_manifest.input_configs)}")
+        with ap_c4:
+            st.metric("Saved Tests", len(_ap_tests))
+        with ap_c5:
+            st.metric("Buffer State", "UNSAVED" if has_unsaved else "SAVED")
+        with ap_c6:
+            if st.button("⏏️ Close Active Project", key="rf_ws_close_proj_btn", type="secondary", width="stretch"):
+                if has_unsaved:
+                    st.session_state["rf_pending_nav"] = {
+                        "action": "close_project",
+                        "target": "",
+                        "label": "Standalone Mode",
+                    }
+                    st.rerun()
+                else:
+                    _detach_workspace_project()
+                    st.session_state["rf_ws_notice"] = ("info", "Closed active project.")
+                    st.rerun()
+        st.caption(
+            f"Project ID: `{active_manifest.project_id}` • Created: `{active_manifest.created_at}` • "
+            f"Last Modified: `{active_manifest.last_modified}` • Description: {active_manifest.description or '—'}"
+        )
+
+    # Recent Projects Strip
+    if recent_summaries:
+        recent_chips = " &nbsp;•&nbsp; ".join(
+            f"<b>{html.escape(r.name)}</b> (<code>{html.escape(r.active_file)}</code>, {r.file_count} file(s))"
+            for r in recent_summaries
+        )
+        render_html(
+            f'<div class="rf-workflow-banner"><div><strong>Recent Projects:</strong> {recent_chips}</div>'
+            f'<div style="font-family:var(--font-mono);font-size:0.72rem;">{len(valid_summaries)} total project(s)</div></div>'
+        )
+
+    if corrupted_summaries:
+        corrupt_lines = [f"- `{c.project_id}`: {c.error_message}" for c in corrupted_summaries]
+        st.warning(
+            "One or more directories in `workspace/` contain malformed or incomplete manifests and were isolated safely:\n\n"
+            + "\n".join(corrupt_lines)
+        )
+
+    ws_left_col, ws_right_col = st.columns([1.05, 0.95])
+
+    # Left Column: Project Directory, Open / Duplicate / Delete & Create New Project
+    with ws_left_col:
+        st.markdown("#### 📁 Workspace Projects")
+        if valid_summaries:
+            proj_rows = [
+                {
+                    "Name": s.name,
+                    "Active File": s.active_file,
+                    "Files": s.file_count,
+                    "Tests": s.test_case_count,
+                    "Configs": s.input_config_count,
+                    "Last Modified": s.last_modified,
+                    "Project ID": s.project_id,
+                }
+                for s in valid_summaries
+            ]
+            st.dataframe(proj_rows, width="stretch", hide_index=True)
+
+            proj_options = [s.project_id for s in valid_summaries]
+            proj_label_map = {s.project_id: f"{s.name} ({s.file_count} file(s), modified {s.last_modified})" for s in valid_summaries}
+            default_proj_idx = proj_options.index(active_pid) if active_pid in proj_options else 0
+            selected_proj_id = st.selectbox(
+                "Select Persisted Project",
+                options=proj_options,
+                index=default_proj_idx,
+                format_func=lambda pid: proj_label_map.get(pid, pid),
+                key="rf_ws_project_select",
+            )
+            sel_summary = next((s for s in valid_summaries if s.project_id == selected_proj_id), None)
+
+            pa1, pa2, pa3 = st.columns(3)
+            with pa1:
+                open_proj_btn = st.button("📂 Open Project", key="rf_ws_open_proj_btn", type="primary", width="stretch")
+            with pa2:
+                dup_proj_btn = st.button("📋 Duplicate Project", key="rf_ws_dup_proj_btn", type="secondary", width="stretch")
+            with pa3:
+                del_proj_btn = st.button("🗑️ Delete Project", key="rf_ws_del_proj_btn", type="secondary", width="stretch")
+
+            if open_proj_btn:
+                if active_pid == selected_proj_id and not has_unsaved:
+                    st.info(f"Project '{sel_summary.name if sel_summary else selected_proj_id}' is already open.")
+                elif has_unsaved and active_pid != selected_proj_id:
+                    st.session_state["rf_pending_nav"] = {
+                        "action": "open_project",
+                        "target": selected_proj_id,
+                        "label": sel_summary.name if sel_summary else selected_proj_id,
+                    }
+                    st.rerun()
+                else:
+                    try:
+                        _apply_workspace_project_load(ws_manager, selected_proj_id)
+                        st.session_state["rf_ws_notice"] = (
+                            "success",
+                            f"Opened project '{sel_summary.name if sel_summary else selected_proj_id}'.",
+                        )
+                        st.rerun()
+                    except WorkspaceError as exc:
+                        st.error(f"Could not open project: {exc}")
+
+            if dup_proj_btn:
+                try:
+                    cloned = ws_manager.duplicate_project(selected_proj_id)
+                    if not has_unsaved:
+                        _apply_workspace_project_load(ws_manager, cloned.project_id)
+                    st.session_state["rf_ws_notice"] = ("success", f"Duplicated project as '{cloned.name}'.")
+                    st.rerun()
+                except WorkspaceError as exc:
+                    st.error(f"Could not duplicate project: {exc}")
+
+            if del_proj_btn:
+                st.session_state["rf_ws_confirm_delete_project_id"] = selected_proj_id
+
+            confirm_del_pid = st.session_state.get("rf_ws_confirm_delete_project_id")
+            if confirm_del_pid == selected_proj_id and sel_summary is not None:
+                st.warning(
+                    f"Confirm permanent deletion of project **{sel_summary.name}** (`{selected_proj_id}`)? "
+                    "All `.rf` files, input configurations, and saved test cases inside it will be removed."
+                )
+                dp1, dp2, _ = st.columns([2.2, 1.8, 6.0])
+                with dp1:
+                    if st.button("Confirm Delete Project", key="rf_ws_confirm_del_proj_btn", type="primary", width="stretch"):
+                        try:
+                            ws_manager.delete_project(selected_proj_id)
+                            if active_pid == selected_proj_id:
+                                _detach_workspace_project()
+                            st.session_state["rf_ws_confirm_delete_project_id"] = None
+                            st.session_state["rf_ws_notice"] = ("info", f"Deleted project '{sel_summary.name}'.")
+                            st.rerun()
+                        except WorkspaceError as exc:
+                            st.error(f"Could not delete project: {exc}")
+                with dp2:
+                    if st.button("Cancel", key="rf_ws_cancel_del_proj_btn", type="secondary", width="stretch"):
+                        st.session_state["rf_ws_confirm_delete_project_id"] = None
+                        st.rerun()
+        else:
+            st.info("No persisted projects exist in `workspace/` yet. Create one below or import a `.zip` archive.")
+
+        with st.expander("➕ Create New Project", expanded=(active_manifest is None)):
+            new_proj_name = st.text_input(
+                "Project Name",
+                key="rf_ws_new_proj_name",
+                placeholder="e.g., Loan Eligibility Engine",
+            )
+            new_proj_desc = st.text_input(
+                "Description (Optional)",
+                key="rf_ws_new_proj_desc",
+                placeholder="Short summary of the project rules and scope",
+            )
+            seed_choice = st.radio(
+                "Initial Source Code",
+                options=["Seed with Current Editor Buffer", "Use Clean Starter Template"],
+                index=0,
+                horizontal=True,
+                key="rf_ws_new_proj_seed",
+            )
+            if st.button("✨ Create & Open Project", key="rf_ws_create_proj_btn", type="primary", width="stretch"):
+                try:
+                    use_current = seed_choice == "Seed with Current Editor Buffer" and bool(source_code.strip())
+                    created = ws_manager.create_project(
+                        name=new_proj_name,
+                        description=new_proj_desc,
+                        initial_filename="main.rf",
+                        initial_source=source_code if use_current else DEFAULT_STARTER_SOURCE,
+                        input_types=dict(input_types) if use_current else {},
+                        runtime_values=dict(runtime_inputs) if use_current else {},
+                        raw_inputs_text=inputs_text if use_current else "",
+                        raw_values_text=runtime_values_input if use_current else "",
+                    )
+                    _apply_workspace_project_load(ws_manager, created.project_id)
+                    st.session_state["rf_ws_notice"] = ("success", f"Created and opened project '{created.name}'.")
+                    st.rerun()
+                except WorkspaceError as exc:
+                    st.error(f"Could not create project: {exc}")
+
+        if active_manifest is not None:
+            if st.session_state.get("rf_ws_meta_sync_pid") != active_manifest.project_id:
+                st.session_state["rf_ws_meta_sync_pid"] = active_manifest.project_id
+                st.session_state["rf_ws_edit_proj_name"] = active_manifest.name
+                st.session_state["rf_ws_edit_proj_desc"] = active_manifest.description
+
+            with st.expander("✏️ Rename / Update Active Project Metadata", expanded=False):
+                edit_pname = st.text_input("Project Name", key="rf_ws_edit_proj_name")
+                edit_pdesc = st.text_input("Project Description", key="rf_ws_edit_proj_desc")
+                if st.button("💾 Update Project Metadata", key="rf_ws_update_proj_btn", type="secondary", width="stretch"):
+                    try:
+                        updated_m = ws_manager.update_project_metadata(
+                            active_manifest.project_id,
+                            name=edit_pname,
+                            description=edit_pdesc,
+                        )
+                        st.session_state["rf_active_project_name"] = updated_m.name
+                        st.session_state["rf_ws_notice"] = ("success", f"Updated metadata for '{updated_m.name}'.")
+                        st.rerun()
+                    except WorkspaceError as exc:
+                        st.error(f"Metadata update failed: {exc}")
+
+    # Right Column: Multi-File .rf Explorer, Saved Input Configs & ZIP Import/Export
+    with ws_right_col:
+        st.markdown("#### 📄 Project `.rf` Files")
+        if active_manifest is not None:
+            file_options = list(active_manifest.source_files)
+            active_file_idx = file_options.index(active_manifest.active_file) if active_manifest.active_file in file_options else 0
+            selected_file = st.selectbox(
+                "Source File in Project",
+                options=file_options,
+                index=active_file_idx,
+                key="rf_ws_file_select",
+            )
+
+            fa1, fa2, fa3 = st.columns(3)
+            with fa1:
+                if st.button("📂 Switch File", key="rf_ws_switch_file_btn", type="secondary", width="stretch"):
+                    if selected_file == active_manifest.active_file:
+                        st.info(f"'{selected_file}' is already open in the editor.")
+                    elif has_unsaved:
+                        st.session_state["rf_pending_nav"] = {
+                            "action": "switch_file",
+                            "target": selected_file,
+                            "label": selected_file,
+                        }
+                        st.rerun()
+                    else:
+                        try:
+                            _switch_workspace_file(ws_manager, active_manifest.project_id, selected_file)
+                            st.session_state["rf_ws_notice"] = ("success", f"Switched editor to '{selected_file}'.")
+                            st.rerun()
+                        except WorkspaceError as exc:
+                            st.error(f"Could not switch file: {exc}")
+            with fa2:
+                if st.button("💾 Save Active File", key="rf_ws_save_file_btn", type="primary", width="stretch"):
+                    try:
+                        ws_manager.save_source_file(
+                            active_manifest.project_id,
+                            active_manifest.active_file,
+                            source_code,
+                            set_active=True,
+                        )
+                        st.session_state["rf_saved_file_content"] = source_code
+                        st.session_state["rf_ws_notice"] = (
+                            "success",
+                            f"Saved '{active_manifest.active_file}' ({len(source_code)} chars) to disk.",
+                        )
+                        st.rerun()
+                    except WorkspaceError as exc:
+                        st.error(f"Save failed: {exc}")
+            with fa3:
+                if st.button(
+                    "🗑️ Delete File",
+                    key="rf_ws_del_file_btn",
+                    type="secondary",
+                    disabled=(len(file_options) <= 1),
+                    width="stretch",
+                ):
+                    st.session_state["rf_ws_confirm_delete_file"] = selected_file
+
+            if st.session_state.get("rf_ws_confirm_delete_file") == selected_file:
+                st.warning(f"Confirm permanent deletion of source file **{selected_file}**?")
+                df1, df2, _ = st.columns([2.2, 1.8, 6.0])
+                with df1:
+                    if st.button("Confirm File Delete", key="rf_ws_confirm_del_file_btn", type="primary", width="stretch"):
+                        try:
+                            was_active = selected_file == active_manifest.active_file
+                            updated_m = ws_manager.delete_source_file(active_manifest.project_id, selected_file)
+                            if was_active:
+                                new_text = ws_manager.read_source_file(updated_m.project_id, updated_m.active_file)
+                                st.session_state["rf_active_project_file"] = updated_m.active_file
+                                st.session_state["rf_saved_file_content"] = new_text
+                                st.session_state["_rf_apply_source_code"] = new_text
+                                _invalidate_transient_results()
+                            st.session_state["rf_ws_confirm_delete_file"] = None
+                            st.session_state["rf_ws_notice"] = ("info", f"Deleted file '{selected_file}'.")
+                            st.rerun()
+                        except WorkspaceError as exc:
+                            st.error(f"Delete failed: {exc}")
+                with df2:
+                    if st.button("Cancel", key="rf_ws_cancel_del_file_btn", type="secondary", width="stretch"):
+                        st.session_state["rf_ws_confirm_delete_file"] = None
+                        st.rerun()
+
+            nf_c1, nf_c2 = st.columns([2.4, 1.2])
+            with nf_c1:
+                new_fname = st.text_input(
+                    "New .rf Filename",
+                    key="rf_ws_new_file_name",
+                    placeholder="e.g., helpers.rf",
+                )
+            with nf_c2:
+                st.markdown("<div style='height:1.7rem;'></div>", unsafe_allow_html=True)
+                if st.button("➕ Create File", key="rf_ws_create_file_btn", type="secondary", width="stretch"):
+                    if has_unsaved:
+                        st.warning(f"Please save or discard unsaved changes in '{active_manifest.active_file}' before switching to a new file.")
+                    else:
+                        try:
+                            updated_m = ws_manager.create_source_file(active_manifest.project_id, new_fname)
+                            new_text = ws_manager.read_source_file(updated_m.project_id, updated_m.active_file)
+                            st.session_state["rf_active_project_file"] = updated_m.active_file
+                            st.session_state["rf_saved_file_content"] = new_text
+                            st.session_state["_rf_apply_source_code"] = new_text
+                            _invalidate_transient_results()
+                            st.session_state["rf_ws_notice"] = ("success", f"Created and opened '{updated_m.active_file}'.")
+                            st.rerun()
+                        except WorkspaceError as exc:
+                            st.error(f"Create file failed: {exc}")
+
+            rn_c1, rn_c2 = st.columns([2.4, 1.2])
+            with rn_c1:
+                rename_fname = st.text_input(
+                    f"Rename '{selected_file}' to",
+                    key="rf_ws_rename_file_name",
+                    placeholder="e.g., rules_v2.rf",
+                )
+            with rn_c2:
+                st.markdown("<div style='height:1.7rem;'></div>", unsafe_allow_html=True)
+                if st.button("✏️ Rename File", key="rf_ws_rename_file_btn", type="secondary", width="stretch"):
+                    try:
+                        was_active = selected_file == active_manifest.active_file
+                        updated_m = ws_manager.rename_source_file(active_manifest.project_id, selected_file, rename_fname)
+                        if was_active:
+                            st.session_state["rf_active_project_file"] = updated_m.active_file
+                        st.session_state["rf_ws_notice"] = (
+                            "success",
+                            f"Renamed '{selected_file}' to '{updated_m.active_file if was_active else rename_fname}'.",
+                        )
+                        st.rerun()
+                    except WorkspaceError as exc:
+                        st.error(f"Rename failed: {exc}")
+        else:
+            st.info("Open or create a project on the left to manage multiple `.rf` files inside it.")
+
+        # Named Input Configurations Section
+        st.markdown("#### 🏷️ Saved Input Configurations")
+        if active_manifest is not None:
+            configs = list(active_manifest.input_configs)
+            if configs:
+                cfg_ids = [c.id for c in configs]
+                cfg_labels = {
+                    c.id: f"{c.name} ({len(c.input_types)} type(s), {len(c.runtime_values)} value(s))"
+                    for c in configs
+                }
+                def_cfg_idx = (
+                    cfg_ids.index(active_manifest.active_input_config_id)
+                    if active_manifest.active_input_config_id in cfg_ids
+                    else 0
+                )
+                sel_cfg_id = st.selectbox(
+                    "Saved Input Profile",
+                    options=cfg_ids,
+                    index=def_cfg_idx,
+                    format_func=lambda cid: cfg_labels.get(cid, cid),
+                    key="rf_ws_cfg_select",
+                )
+                ca1, ca2 = st.columns(2)
+                with ca1:
+                    if st.button("▶️ Apply Config to Sidebar", key="rf_ws_apply_cfg_btn", type="secondary", width="stretch"):
+                        try:
+                            _, chosen_cfg = ws_manager.set_active_input_config(active_manifest.project_id, sel_cfg_id)
+                            st.session_state["_rf_apply_inputs"] = (
+                                chosen_cfg.raw_inputs_text,
+                                chosen_cfg.raw_values_text,
+                            )
+                            _invalidate_transient_results()
+                            st.session_state["rf_ws_notice"] = (
+                                "success",
+                                f"Applied input configuration '{chosen_cfg.name}' to sidebar.",
+                            )
+                            st.rerun()
+                        except WorkspaceError as exc:
+                            st.error(f"Could not apply config: {exc}")
+                with ca2:
+                    if st.button("🗑️ Delete Config", key="rf_ws_del_cfg_btn", type="secondary", width="stretch"):
+                        try:
+                            ws_manager.delete_input_config(active_manifest.project_id, sel_cfg_id)
+                            st.session_state["rf_ws_notice"] = ("info", "Deleted saved input configuration.")
+                            st.rerun()
+                        except WorkspaceError as exc:
+                            st.error(f"Could not delete config: {exc}")
+            else:
+                st.caption("No saved input profiles in this project yet.")
+
+            sc1, sc2 = st.columns([2.2, 1.4])
+            with sc1:
+                cfg_name_input = st.text_input(
+                    "Save Current Sidebar Inputs as",
+                    key="rf_ws_new_cfg_name",
+                    placeholder="e.g., VIP Checkout Case",
+                )
+            with sc2:
+                st.markdown("<div style='height:1.7rem;'></div>", unsafe_allow_html=True)
+                if st.button("💾 Save Input Profile", key="rf_ws_save_cfg_btn", type="secondary", width="stretch"):
+                    try:
+                        parsed_vals, parse_errs = parse_key_value_assignments(
+                            runtime_values_input,
+                            type_hints=input_types,
+                            strict_types=bool(input_types),
+                        )
+                        _, type_errs = validate_inputs_against_types(parsed_vals, input_types)
+                        if parse_errs or type_errs:
+                            st.error("Input validation failed:\n\n- " + "\n- ".join([*parse_errs, *type_errs]))
+                        else:
+                            _, saved_cfg = ws_manager.save_input_config(
+                                active_manifest.project_id,
+                                name=cfg_name_input,
+                                input_types=input_types,
+                                runtime_values=parsed_vals,
+                                raw_inputs_text=inputs_text,
+                                raw_values_text=runtime_values_input,
+                                set_active=True,
+                            )
+                            st.session_state["rf_ws_notice"] = (
+                                "success",
+                                f"Saved input profile '{saved_cfg.name}' to project.",
+                            )
+                            st.rerun()
+                    except WorkspaceError as exc:
+                        st.error(f"Could not save input config: {exc}")
+        else:
+            st.caption("Open a project to save and switch named input profiles.")
+
+        # Project Archive Import / Export (.zip)
+        st.markdown("#### 📦 Project Archive Import / Export (.zip)")
+        if active_manifest is not None:
+            try:
+                ws_zip_name, ws_zip_bytes = export_project_zip(ws_manager, active_manifest.project_id)
+                st.download_button(
+                    label=f"⬇️ Export Active Project ({ws_zip_name})",
+                    data=ws_zip_bytes,
+                    file_name=ws_zip_name,
+                    mime="application/zip",
+                    key="rf_ws_export_zip_btn",
+                    type="secondary",
+                    width="stretch",
+                )
+            except WorkspaceError as exc:
+                st.warning(f"Project ZIP export unavailable: {exc}")
+
+        uploaded_zip = st.file_uploader(
+            "Import RuleFlow Project Archive (.zip)",
+            type=["zip"],
+            key="rf_ws_import_zip_uploader",
+            help="Upload a RuleFlow project .zip archive containing project.json and sources/*.rf.",
+        )
+        import_custom_name = st.text_input(
+            "Imported Project Name Override (Optional)",
+            key="rf_ws_import_custom_name",
+            placeholder="Leave blank to keep archive name (auto-renamed on collision)",
+        )
+        if st.button(
+            "📦 Import Project Archive",
+            key="rf_ws_import_zip_btn",
+            type="secondary",
+            disabled=(uploaded_zip is None),
+            width="stretch",
+        ):
+            if uploaded_zip is not None:
+                try:
+                    raw_zip_bytes = uploaded_zip.getvalue()
+                    custom_arg = import_custom_name.strip() or None
+                    imported_manifest = import_project_zip(
+                        ws_manager,
+                        raw_zip_bytes,
+                        custom_name=custom_arg,
+                        auto_rename_on_conflict=True,
+                    )
+                    if has_unsaved:
+                        st.session_state["rf_ws_notice"] = (
+                            "success",
+                            f"Imported '{imported_manifest.name}' into workspace/. Save or discard current edits before opening it.",
+                        )
+                    else:
+                        _apply_workspace_project_load(ws_manager, imported_manifest.project_id)
+                        st.session_state["rf_ws_notice"] = (
+                            "success",
+                            f"Imported and opened project '{imported_manifest.name}'.",
+                        )
+                    st.rerun()
+                except (ArchiveSecurityError, MalformedWorkspaceError, WorkspaceError) as exc:
+                    st.error(f"Project archive import rejected: {exc}")

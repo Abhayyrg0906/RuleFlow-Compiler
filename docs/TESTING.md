@@ -6,7 +6,7 @@
 
 ## 1. Test Suite Organization (`tests/`)
 
-The suite is organized across 15 test modules covering every compiler phase, differential Python conversion, export studio archives, testing lab, benchmark studio, and UI workflows:
+The suite is organized across 16 test modules covering every compiler phase, differential Python conversion, export studio archives, testing lab, benchmark studio, workspace persistence, and UI workflows:
 
 | Test File | Coverage Area |
 |---|---|
@@ -25,6 +25,7 @@ The suite is organized across 15 test modules covering every compiler phase, dif
 | [tests/test_diagnostics.py](../tests/test_diagnostics.py) | `DiagnosticFormatter` carets, `DiagnosticReporter`, multi-error recovery, typo suggestions, diagnostic `.rf` examples, PyArrow DataFrame serialization, and HTML syntax highlighting |
 | [tests/test_inspector.py](../tests/test_inspector.py) | Read-only interactive Token Inspector category/search filtering and AST Explorer hierarchy/depth guards |
 | [tests/test_ui.py](../tests/test_ui.py) | End-to-end Streamlit UI integration via `AppTest`: initial state, compilation, step-by-step execution, Token Inspector, AST Explorer, Python Conversion Studio (`Convert`, `Copy`, `Download`, side-by-side, stale clearing, diagnostics), and Dual Themes |
+| [tests/test_workspace.py](../tests/test_workspace.py) | Server-side workspace persistence (`WorkspaceManager` CRUD, atomic writes, multi-file `.rf` management, malformed manifest isolation, project-scoped Testing Lab & input profiles, ZIP import/export security validation, and `AppTest` unsaved-change workflow across restarts) |
 
 ---
 
@@ -52,6 +53,7 @@ The suite is organized across 15 test modules covering every compiler phase, dif
 .\venv\Scripts\pytest.exe tests/test_testing_lab.py tests/test_benchmark_studio.py -v
 .\venv\Scripts\pytest.exe tests/test_diagnostics.py tests/test_inspector.py -v
 .\venv\Scripts\pytest.exe tests/test_ui.py -v
+.\venv\Scripts\pytest.exe tests/test_workspace.py -v
 ```
 
 ---

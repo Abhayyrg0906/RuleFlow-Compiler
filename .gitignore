@@ -20,3 +20,6 @@ htmlcov/
 # OS generated files
 .DS_Store
 Thumbs.db
+
+# Local server-side project workspace storage (repo root only)
+/workspace/

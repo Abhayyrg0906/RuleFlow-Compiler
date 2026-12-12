@@ -187,6 +187,11 @@ RuleFlow-Compiler/
 │   │   ├── engine.py                   # Per-stage perf_counter instrumentation & optimization stats
 │   │   ├── models.py                   # StageTimingStats, OptimizationAnalysis, BenchmarkResult
 │   │   └── report.py                   # UTF-8 benchmark & optimization report formatter
+│   ├── workspace/
+│   │   ├── __init__.py
+│   │   ├── archive.py                  # Validated project ZIP import & export
+│   │   ├── models.py                   # ProjectManifest, InputConfiguration & WorkspaceIndex
+│   │   └── storage.py                  # Atomic server-side persistence in workspace/
 │   ├── execution/
 │   │   ├── __init__.py
 │   │   ├── errors.py                   # ExecutionError
@@ -218,7 +223,8 @@ RuleFlow-Compiler/
     ├── test_semantic.py
     ├── test_structure.py
     ├── test_testing_lab.py
-    └── test_ui.py
+    ├── test_ui.py
+    └── test_workspace.py
 ```
 
 ---
