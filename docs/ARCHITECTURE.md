@@ -88,6 +88,6 @@ Located in `ruleflow/diagnostics/`, diagnostics unify error and warning reportin
 3. **KPI Strip & Multi-Mode Source Playground**:
    - Displays active source file/line count, pipeline status, diagnostic count, and VM step count.
    - Offers **Interactive Editor**, **Split View** (live editor + line-numbered syntax preview), and **Syntax View**, plus **Reset Editor** and **Clear Editor** controls with immediate stale-result invalidation.
-4. **Diagnostics Panel & 9 Workspace Tabs**:
+4. **Diagnostics Panel & 11 Workspace Tabs**:
    - Renders severity/category cards with caret snippets when errors occur, or a clean status banner when zero diagnostics exist.
-   - Organizes stage outputs into 7 compiler tabs (`01. Lexer` through `07. Execution`), **`🐍 Python Conversion`** Studio (single-pane or side-by-side DSL comparison, UTF-8 copy buffer, `.py` download), and **`📦 Export Studio`** (individual artifact downloads, compilation summary report, and in-memory `RuleFlow_Export.zip` archive via `ruleflow/export_studio.py`).
+   - Organizes outputs into 7 compiler tabs (`01. Lexer` through `07. Execution`), **`🐍 Python Conversion`** Studio (single-pane or side-by-side DSL comparison, UTF-8 copy buffer, `.py` download), **`📦 Export Studio`** (individual artifact downloads, compilation summary report, and in-memory `RuleFlow_Export.zip` archive via `ruleflow/export_studio.py`), **`🧪 Testing Lab`** (`ruleflow/testing/`), and **`⏱️ Benchmark Studio`** (`ruleflow/benchmark/`).

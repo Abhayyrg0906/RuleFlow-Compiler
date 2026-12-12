@@ -7,6 +7,7 @@ visualizing the complete pipeline from source code to TAC virtual machine execut
 import html
 import json
 import os
+import uuid
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 import streamlit as st
@@ -17,7 +18,22 @@ from ruleflow.semantic import SemanticAnalyzer, SemanticError
 from ruleflow.ir import IRGenerator
 from ruleflow.optimizer import Optimizer
 from ruleflow.codegen import CodeGenerator
-from ruleflow.export_studio import build_export_filename, collect_export_artifacts
+from ruleflow.export_studio import build_export_filename, collect_export_artifacts, sanitize_export_stem
+from ruleflow.benchmark import (
+    MAX_REPETITIONS,
+    MAX_WARMUP_RUNS,
+    build_benchmark_report,
+    run_benchmark,
+)
+from ruleflow.testing import (
+    TestCase,
+    TestStatus,
+    build_test_report,
+    compute_source_fingerprint,
+    parse_key_value_assignments,
+    run_test_suite,
+    validate_inputs_against_types,
+)
 from ruleflow.python_codegen import PythonCodeGenerationError, PythonCodeGenerator
 from ruleflow.execution import Executor, ExecutionError
 from ruleflow.diagnostics import (
@@ -3045,6 +3061,14 @@ if "rf_py_copy_confirmed" not in st.session_state:
     st.session_state["rf_py_copy_confirmed"] = False
 if "rf_py_download_prepared" not in st.session_state:
     st.session_state["rf_py_download_prepared"] = None
+if "rf_test_cases" not in st.session_state:
+    st.session_state["rf_test_cases"] = []
+if "rf_test_suite_result" not in st.session_state:
+    st.session_state["rf_test_suite_result"] = None
+if "rf_test_confirm_delete_id" not in st.session_state:
+    st.session_state["rf_test_confirm_delete_id"] = None
+if "rf_benchmark_result" not in st.session_state:
+    st.session_state["rf_benchmark_result"] = None
 if "rf_selected_stage" not in st.session_state:
     st.session_state["rf_selected_stage"] = "source"
 if st.session_state["rf_selected_stage"] not in PIPELINE_STAGE_BY_ID:
@@ -3094,6 +3118,9 @@ elif st.session_state["last_selected_example"] != selected_example_name:
     st.session_state["rf_py_conv_result"] = None
     st.session_state["rf_py_copy_confirmed"] = False
     st.session_state["rf_py_download_prepared"] = None
+    st.session_state["rf_test_suite_result"] = None
+    st.session_state["rf_benchmark_result"] = None
+    st.session_state["rf_test_confirm_delete_id"] = None
     example_changed = True
 
 default_code = (
@@ -3564,6 +3591,8 @@ def _reset_editor_callback(reset_text: str) -> None:
     st.session_state["rf_py_conv_result"] = None
     st.session_state["rf_py_copy_confirmed"] = False
     st.session_state["rf_py_download_prepared"] = None
+    st.session_state["rf_test_suite_result"] = None
+    st.session_state["rf_benchmark_result"] = None
 
 
 with btn_col4:
@@ -3597,6 +3626,8 @@ if clear_btn:
     st.session_state["rf_py_conv_result"] = None
     st.session_state["rf_py_copy_confirmed"] = False
     st.session_state["rf_py_download_prepared"] = None
+    st.session_state["rf_test_suite_result"] = None
+    st.session_state["rf_benchmark_result"] = None
     st.rerun()
 
 # Distinct Compile vs Execution Workflow Banner
@@ -3703,13 +3734,17 @@ with step_col3:
         step_hint = "Click any stage below to inspect its role, or use Start Step-by-Step to execute stage by stage."
     st.caption(f"Interactive Control: {step_hint}")
 
-# Invalidate stale compilation/step results and Python conversion outputs when editor/inputs changed
+# Invalidate stale compilation/step, Python conversion, test, and benchmark results when editor/inputs changed
+_current_source_fp = compute_source_fingerprint(source_code, input_types)
 _any_compile_or_convert_action = bool(
     compile_and_run_btn
     or compile_only_btn
     or start_step_btn
     or step_next_btn
     or st.session_state.get("rf_py_convert_btn")
+    or st.session_state.get("rf_run_all_tests_btn")
+    or st.session_state.get("rf_run_sel_test_btn")
+    or st.session_state.get("rf_bench_run_btn")
 )
 _py_conv_existing = st.session_state.get("rf_py_conv_result")
 _py_conv_stale = bool(
@@ -3723,14 +3758,30 @@ _pipeline_stale = bool(
     pipeline_results is not None
     and pipeline_results.get("source_code") != source_code
 )
+_test_res_existing = st.session_state.get("rf_test_suite_result")
+_test_res_stale = bool(
+    _test_res_existing is not None
+    and getattr(_test_res_existing, "source_fingerprint", None) != _current_source_fp
+)
+_bench_res_existing = st.session_state.get("rf_benchmark_result")
+_bench_res_stale = bool(
+    _bench_res_existing is not None
+    and getattr(_bench_res_existing, "source_fingerprint", None) != _current_source_fp
+)
 
-if (not _any_compile_or_convert_action) and (_pipeline_stale or _py_conv_stale):
+if (not _any_compile_or_convert_action) and (
+    _pipeline_stale or _py_conv_stale or _test_res_stale or _bench_res_stale
+):
     if _pipeline_stale:
         st.session_state["pipeline_results"] = None
     if _py_conv_stale:
         st.session_state["rf_py_conv_result"] = None
         st.session_state["rf_py_copy_confirmed"] = False
         st.session_state["rf_py_download_prepared"] = None
+    if _test_res_stale:
+        st.session_state["rf_test_suite_result"] = None
+    if _bench_res_stale:
+        st.session_state["rf_benchmark_result"] = None
     st.rerun()
 
 # -------------------------------------------------------------
@@ -4781,6 +4832,8 @@ tab_labels = [
     get_tab_title(6, "🚀", "Execution"),
     "🐍 Python Conversion",
     "📦 Export Studio",
+    "🧪 Testing Lab",
+    "⏱️ Benchmark Studio",
 ]
 
 tabs = st.tabs(tab_labels)
@@ -5492,6 +5545,8 @@ with tabs[8]:
         input_types=input_types,
         pipeline_results=pipeline_results,
         py_conv_result=st.session_state.get("rf_py_conv_result"),
+        test_suite_result=st.session_state.get("rf_test_suite_result"),
+        benchmark_result=st.session_state.get("rf_benchmark_result"),
     )
 
     available_slots = [
@@ -5748,3 +5803,628 @@ with tabs[8]:
 
     with st.expander("📄 Preview Compilation Summary Report", expanded=False):
         st.code(export_bundle["compilation_report_text"], language="text")
+
+
+# Tab 10: Testing Lab (Test Case Manager & Batch Testing Engine)
+with tabs[9]:
+    lab_fp = compute_source_fingerprint(active_source_text, input_types)
+    raw_stored_cases = st.session_state.get("rf_test_cases", [])
+    test_cases_objs: List[TestCase] = [TestCase.from_dict(item) for item in raw_stored_cases]
+
+    incompatible_cases = [tc for tc in test_cases_objs if tc.source_fingerprint != lab_fp]
+    enabled_compatible = [
+        tc for tc in test_cases_objs if tc.enabled and tc.source_fingerprint == lab_fp
+    ]
+
+    render_html(
+        f"""
+        <div class="rf-stage-header">
+            <div class="rf-stage-title-wrap">
+                <span class="rf-stage-chip">TESTING LAB</span>
+                <div>
+                    <h3 class="rf-stage-heading">🧪 Compiler Testing Lab &amp; Batch Runner</h3>
+                    <p class="rf-stage-desc">Define typed input/expected-output test cases bound to the current RuleFlow source and execute isolated VM verification suites.</p>
+                </div>
+            </div>
+            <div>
+                <span class="rf-arch-node-pill rf-pill-passed">{len(test_cases_objs)} CASE(S) SAVED</span>
+            </div>
+        </div>
+        <div class="rf-py-status-bar">
+            <div class="rf-py-meta-row">
+                <span>Program: <strong>{html.escape(active_file_label)}</strong></span>
+                <span>Source Fingerprint: <strong>{lab_fp[:12]}</strong></span>
+                <span>Configured Input Types: <strong>{len(input_types)}</strong></span>
+            </div>
+            <div class="rf-py-meta-row">
+                <span>Ready Enabled Cases: <strong>{len(enabled_compatible)}</strong></span>
+            </div>
+        </div>
+        """
+    )
+
+    if incompatible_cases:
+        st.warning(
+            f"⚠️ **{len(incompatible_cases)} test case(s)** were saved against an earlier program source or external input-type configuration "
+            "and will NOT be run silently. Re-sync them explicitly or update/delete them below."
+        )
+        if st.button(
+            "🔄 Re-sync Incompatible Cases to Current Source",
+            key="rf_test_resync_btn",
+            type="secondary",
+        ):
+            updated_list = []
+            for tc in test_cases_objs:
+                tc.source_fingerprint = lab_fp
+                updated_list.append(tc.to_dict())
+            st.session_state["rf_test_cases"] = updated_list
+            st.session_state["rf_test_suite_result"] = None
+            st.rerun()
+
+    # A. Test Case Editor & Manager
+    with st.expander("📝 Test Case Editor (Add / Edit / Duplicate / Delete)", expanded=True):
+        manage_options = ["+ Create New Test Case"] + [
+            f"Edit: {tc.name} [{tc.id}]" for tc in test_cases_objs
+        ]
+        chosen_manage = st.selectbox(
+            "Select Test Case Action",
+            options=manage_options,
+            key="rf_tc_manage_mode",
+        )
+        editing_case: Optional[TestCase] = None
+        if chosen_manage != "+ Create New Test Case":
+            target_id = chosen_manage.rsplit("[", 1)[-1].rstrip("]")
+            for tc in test_cases_objs:
+                if tc.id == target_id:
+                    editing_case = tc
+                    break
+
+        default_tc_name = editing_case.name if editing_case else f"Test Case {len(test_cases_objs) + 1}"
+        default_tc_desc = editing_case.description if editing_case else ""
+        default_tc_enabled = editing_case.enabled if editing_case else True
+        default_tc_inputs = (
+            editing_case.raw_inputs_text
+            if (editing_case and editing_case.raw_inputs_text)
+            else "\n".join(
+                f"{k} = {repr(v) if isinstance(v, str) else ('true' if v is True else ('false' if v is False else v))}"
+                for k, v in (editing_case.inputs.items() if editing_case else runtime_inputs.items())
+            )
+        )
+        default_tc_expected = (
+            editing_case.raw_expected_text
+            if (editing_case and editing_case.raw_expected_text)
+            else "\n".join(
+                f"{k} = {repr(v) if isinstance(v, str) else ('true' if v is True else ('false' if v is False else v))}"
+                for k, v in (editing_case.expected_outputs.items() if editing_case else [])
+            )
+        )
+
+        # Sync editor form fields when manage mode changes
+        prev_manage_key = st.session_state.get("rf_tc_last_manage_sel")
+        if prev_manage_key != chosen_manage:
+            st.session_state["rf_tc_last_manage_sel"] = chosen_manage
+            st.session_state["rf_tc_name"] = default_tc_name
+            st.session_state["rf_tc_desc"] = default_tc_desc
+            st.session_state["rf_tc_enabled"] = default_tc_enabled
+            st.session_state["rf_tc_inputs"] = default_tc_inputs
+            st.session_state["rf_tc_expected"] = default_tc_expected
+
+        tc_r1_c1, tc_r1_c2 = st.columns([6.5, 3.5])
+        with tc_r1_c1:
+            tc_name_val = st.text_input("Test Case Name", key="rf_tc_name")
+        with tc_r1_c2:
+            st.markdown("<div style='height: 1.55rem;'></div>", unsafe_allow_html=True)
+            tc_enabled_val = st.checkbox("Enabled for Batch Runs", value=default_tc_enabled, key="rf_tc_enabled")
+
+        tc_desc_val = st.text_input(
+            "Optional Description",
+            key="rf_tc_desc",
+            placeholder="Describe scenario or edge case being verified...",
+        )
+
+        tc_c1, tc_c2 = st.columns(2)
+        with tc_c1:
+            types_hint_str = ", ".join(f"{k}: {v}" for k, v in input_types.items()) or "No declared external inputs"
+            st.caption(f"External Inputs (`{types_hint_str}`)")
+            tc_inputs_val = st.text_area(
+                "External Input Values",
+                height=110,
+                key="rf_tc_inputs",
+                placeholder="marks = 85\ngpa = 3.8",
+            )
+        with tc_c2:
+            st.caption("Expected Output Values (`variable = expected_value`, one per line)")
+            tc_expected_val = st.text_area(
+                "Expected Output Values",
+                height=110,
+                key="rf_tc_expected",
+                placeholder='grade = "B"\nstatus = "Approved"',
+            )
+
+        act_c1, act_c2, act_c3, act_c4 = st.columns([2.2, 2.0, 2.0, 3.8])
+        with act_c1:
+            save_lbl = "💾 Update Test Case" if editing_case else "➕ Add Test Case"
+            save_tc_btn = st.button(save_lbl, key="rf_tc_save_btn", type="primary", width="stretch")
+        with act_c2:
+            dup_tc_btn = st.button(
+                "📄 Duplicate",
+                key="rf_tc_dup_btn",
+                type="secondary",
+                disabled=(editing_case is None),
+                width="stretch",
+            )
+        with act_c3:
+            del_tc_btn = st.button(
+                "🗑️ Delete",
+                key="rf_tc_del_btn",
+                type="secondary",
+                disabled=(editing_case is None),
+                width="stretch",
+            )
+
+        if save_tc_btn:
+            clean_name = tc_name_val.strip()
+            if not clean_name:
+                st.error("Test case name cannot be empty.")
+            else:
+                parsed_in, in_errs = parse_key_value_assignments(
+                    tc_inputs_val,
+                    type_hints=input_types,
+                    strict_types=bool(input_types),
+                )
+                _, strict_errs = validate_inputs_against_types(parsed_in, input_types)
+                parsed_exp, exp_errs = parse_key_value_assignments(tc_expected_val, strict_types=False)
+                all_form_errs = [*in_errs, *strict_errs, *exp_errs]
+                if all_form_errs:
+                    st.error("Input/Expected output validation failed:\n\n- " + "\n- ".join(all_form_errs))
+                else:
+                    new_case = TestCase(
+                        id=editing_case.id if editing_case else uuid.uuid4().hex[:8],
+                        name=clean_name,
+                        inputs=parsed_in,
+                        expected_outputs=parsed_exp,
+                        description=tc_desc_val.strip(),
+                        enabled=bool(tc_enabled_val),
+                        source_fingerprint=lab_fp,
+                        raw_inputs_text=tc_inputs_val,
+                        raw_expected_text=tc_expected_val,
+                    )
+                    updated_dicts = [tc.to_dict() for tc in test_cases_objs]
+                    if editing_case:
+                        updated_dicts = [
+                            new_case.to_dict() if item["id"] == editing_case.id else item
+                            for item in updated_dicts
+                        ]
+                    else:
+                        updated_dicts.append(new_case.to_dict())
+                    st.session_state["rf_test_cases"] = updated_dicts
+                    st.session_state["rf_test_suite_result"] = None
+                    st.session_state["rf_test_last_notice"] = f"Saved test case '{clean_name}'."
+                    st.rerun()
+
+        if dup_tc_btn and editing_case is not None:
+            copy_case = TestCase(
+                id=uuid.uuid4().hex[:8],
+                name=f"{editing_case.name} (Copy)",
+                inputs=dict(editing_case.inputs),
+                expected_outputs=dict(editing_case.expected_outputs),
+                description=editing_case.description,
+                enabled=editing_case.enabled,
+                source_fingerprint=lab_fp,
+                raw_inputs_text=editing_case.raw_inputs_text,
+                raw_expected_text=editing_case.raw_expected_text,
+            )
+            updated_dicts = [tc.to_dict() for tc in test_cases_objs] + [copy_case.to_dict()]
+            st.session_state["rf_test_cases"] = updated_dicts
+            st.session_state["rf_test_suite_result"] = None
+            st.session_state["rf_test_last_notice"] = f"Duplicated '{editing_case.name}'."
+            st.rerun()
+
+        if del_tc_btn and editing_case is not None:
+            st.session_state["rf_test_confirm_delete_id"] = editing_case.id
+
+        confirm_del_id = st.session_state.get("rf_test_confirm_delete_id")
+        if confirm_del_id and editing_case and editing_case.id == confirm_del_id:
+            st.warning(f"Confirm permanent deletion of test case **{editing_case.name}**?")
+            cdel_1, cdel_2, _ = st.columns([2.2, 1.8, 6.0])
+            with cdel_1:
+                if st.button("Confirm Delete", key="rf_tc_confirm_del_btn", type="primary", width="stretch"):
+                    st.session_state["rf_test_cases"] = [
+                        tc.to_dict() for tc in test_cases_objs if tc.id != confirm_del_id
+                    ]
+                    st.session_state["rf_test_confirm_delete_id"] = None
+                    st.session_state["rf_test_suite_result"] = None
+                    st.session_state["rf_tc_last_manage_sel"] = None
+                    st.rerun()
+            with cdel_2:
+                if st.button("Cancel", key="rf_tc_cancel_del_btn", type="secondary", width="stretch"):
+                    st.session_state["rf_test_confirm_delete_id"] = None
+                    st.rerun()
+
+    if st.session_state.get("rf_test_last_notice"):
+        st.success(st.session_state.pop("rf_test_last_notice"))
+
+    # B. Batch & Individual Execution Controls
+    run_c1, run_c2, run_c3, run_c4, run_c5 = st.columns([2.8, 2.0, 2.2, 1.6, 1.4])
+    sel_labels = [f"{tc.name} [{tc.id}]" for tc in test_cases_objs]
+    with run_c1:
+        selected_run_label = st.selectbox(
+            "Target Individual Test",
+            options=sel_labels if sel_labels else ["No test cases saved"],
+            disabled=(not sel_labels),
+            key="rf_tc_run_select",
+        )
+    with run_c2:
+        st.markdown("<div style='height: 1.55rem;'></div>", unsafe_allow_html=True)
+        run_sel_btn = st.button(
+            "▶️ Run Selected Test",
+            key="rf_run_sel_test_btn",
+            type="secondary",
+            disabled=(not test_cases_objs),
+            width="stretch",
+        )
+    with run_c3:
+        st.markdown("<div style='height: 1.55rem;'></div>", unsafe_allow_html=True)
+        run_all_btn = st.button(
+            "⚡ Run All Enabled Tests",
+            key="rf_run_all_tests_btn",
+            type="primary",
+            disabled=(not test_cases_objs),
+            width="stretch",
+        )
+    with run_c4:
+        st.markdown("<div style='height: 1.55rem;'></div>", unsafe_allow_html=True)
+        stop_on_err_chk = st.checkbox("Stop on Error", value=False, key="rf_tc_stop_on_err")
+    with run_c5:
+        st.markdown("<div style='height: 1.55rem;'></div>", unsafe_allow_html=True)
+        clear_res_btn = st.button(
+            "🧹 Clear Results",
+            key="rf_tc_clear_res_btn",
+            type="secondary",
+            disabled=(st.session_state.get("rf_test_suite_result") is None),
+            width="stretch",
+        )
+
+    if clear_res_btn:
+        st.session_state["rf_test_suite_result"] = None
+        st.rerun()
+
+    if run_sel_btn and test_cases_objs:
+        chosen_id = selected_run_label.rsplit("[", 1)[-1].rstrip("]")
+        chosen_cases = [tc for tc in test_cases_objs if tc.id == chosen_id]
+        # Allow running even if currently disabled when explicitly chosen individually? If disabled, respect skipped status cleanly.
+        suite_out = run_test_suite(
+            source_code=active_source_text,
+            source_filename=active_file_label,
+            test_cases=chosen_cases,
+            input_types=input_types,
+            stop_on_error=bool(stop_on_err_chk),
+        )
+        st.session_state["rf_test_suite_result"] = suite_out
+        st.rerun()
+
+    if run_all_btn and test_cases_objs:
+        suite_out = run_test_suite(
+            source_code=active_source_text,
+            source_filename=active_file_label,
+            test_cases=test_cases_objs,
+            input_types=input_types,
+            stop_on_error=bool(stop_on_err_chk),
+        )
+        st.session_state["rf_test_suite_result"] = suite_out
+        st.rerun()
+
+    # C, D, E. Results Overview, Results Table, Distribution Chart & Detailed Inspector
+    suite_res = st.session_state.get("rf_test_suite_result")
+    if suite_res is not None and suite_res.source_fingerprint != lab_fp:
+        suite_res = None
+
+    if suite_res is None:
+        render_empty_stage(
+            "🧪",
+            "No Test Results Yet",
+            "Add one or more test cases above and click <b>⚡ Run All Enabled Tests</b> to verify outputs and inspect execution timings.",
+        )
+    else:
+        ov_c1, ov_c2, ov_c3, ov_c4, ov_c5, ov_c6 = st.columns(6)
+        with ov_c1:
+            st.metric("Total Cases", suite_res.total)
+        with ov_c2:
+            st.metric("Passed", suite_res.passed)
+        with ov_c3:
+            st.metric("Failed", suite_res.failed)
+        with ov_c4:
+            st.metric("Errors", suite_res.errors)
+        with ov_c5:
+            st.metric("Skipped", suite_res.skipped)
+        with ov_c6:
+            st.metric("Pass Rate", f"{suite_res.pass_percentage:.1f}%")
+
+        if suite_res.results:
+            tbl_rows = [
+                {
+                    "Test Name": r.test_name,
+                    "Inputs": ", ".join(f"{k}={repr(v)}" for k, v in r.inputs.items()) or "—",
+                    "Expected Outputs": ", ".join(f"{k}={repr(v)}" for k, v in r.expected_outputs.items()) or "—",
+                    "Actual Outputs": ", ".join(f"{k}={repr(v)}" for k, v in r.actual_outputs.items()) or "—",
+                    "Status": r.status.value,
+                    "Time (ms)": f"{r.execution_time_ms:.3f}",
+                    "Error Summary": r.error_summary or "—",
+                }
+                for r in suite_res.results
+            ]
+            st.dataframe(tbl_rows, width="stretch", height=min(280, max(130, len(tbl_rows) * 38 + 42)))
+
+            ch_col, dl_col = st.columns([7.0, 3.0])
+            with ch_col:
+                st.caption("Test Outcome Distribution")
+                dist_rows = [
+                    {"Outcome": "PASS", "Count": suite_res.passed},
+                    {"Outcome": "FAIL", "Count": suite_res.failed},
+                    {"Outcome": "ERROR", "Count": suite_res.errors},
+                    {"Outcome": "SKIPPED", "Count": suite_res.skipped},
+                ]
+                st.bar_chart(dist_rows, x="Outcome", y="Count", sort=False, width="stretch", height=200)
+            with dl_col:
+                report_txt = build_test_report(suite_res)
+                test_rep_fname = f"{sanitize_export_stem(active_file_label)}_test_report.txt"
+                st.download_button(
+                    label="⬇️ Download Test Report (.txt)",
+                    data=report_txt.encode("utf-8"),
+                    file_name=test_rep_fname,
+                    mime="text/plain",
+                    key="rf_tc_dl_report_btn",
+                    type="secondary",
+                    width="stretch",
+                )
+
+            # E. Detailed Result Inspector
+            st.markdown("#### 🔍 Detailed Test Result Inspector")
+            res_options = [f"{i + 1}. {r.test_name} [{r.status.value}]" for i, r in enumerate(suite_res.results)]
+            chosen_res_str = st.selectbox("Inspect Test Result", options=res_options, key="rf_tc_inspect_select")
+            chosen_idx = res_options.index(chosen_res_str)
+            det = suite_res.results[chosen_idx]
+
+            d1, d2 = st.columns(2)
+            with d1:
+                st.markdown(f"**Compilation Status:** `{det.compilation_status}`")
+                st.markdown("**Inputs:**")
+                st.json({k: repr(v) for k, v in det.inputs.items()})
+                st.markdown("**Expected Outputs:**")
+                st.json({k: f"{repr(v)} ({type(v).__name__})" for k, v in det.expected_outputs.items()})
+            with d2:
+                st.markdown(f"**Execution Status:** `{det.execution_status}` • `{det.execution_time_ms:.4f} ms`")
+                st.markdown("**Actual Outputs:**")
+                st.json({k: f"{repr(v)} ({type(v).__name__})" for k, v in det.actual_outputs.items()})
+                if det.error_details:
+                    st.error(f"**{det.error_category or 'Error'}:** {det.error_details}")
+            if det.mismatches:
+                st.dataframe(
+                    [
+                        {
+                            "Variable": m["variable"],
+                            "Expected": f"{repr(m['expected'])} ({m['expected_type']})",
+                            "Actual": f"{repr(m['actual'])} ({m['actual_type']})",
+                            "Reason": m["reason"],
+                        }
+                        for m in det.mismatches
+                    ],
+                    width="stretch",
+                )
+            if det.diagnostics:
+                for diag_item in det.diagnostics:
+                    st.code(DiagnosticFormatter.format(diag_item, active_source_text), language="text")
+
+
+# Tab 11: Benchmark Studio & Optimization Analysis
+with tabs[10]:
+    bench_fp = compute_source_fingerprint(active_source_text, input_types)
+    render_html(
+        f"""
+        <div class="rf-stage-header">
+            <div class="rf-stage-title-wrap">
+                <span class="rf-stage-chip">BENCHMARK STUDIO</span>
+                <div>
+                    <h3 class="rf-stage-heading">⏱️ Compiler Benchmark &amp; Optimization Studio</h3>
+                    <p class="rf-stage-desc">Measures per-stage compilation timings and VM execution independently via <code>time.perf_counter()</code> without UI rendering overhead.</p>
+                </div>
+            </div>
+            <div>
+                <span class="rf-arch-node-pill rf-pill-passed">PERF_COUNTER INSTRUMENTED</span>
+            </div>
+        </div>
+        """
+    )
+
+    b_c1, b_c2, b_c3, b_c4 = st.columns([2.0, 2.0, 3.8, 2.2])
+    with b_c1:
+        bench_warmup = st.number_input(
+            "Warm-up Runs",
+            min_value=0,
+            max_value=MAX_WARMUP_RUNS,
+            value=1,
+            step=1,
+            key="rf_bench_warmup",
+        )
+    with b_c2:
+        bench_reps = st.number_input(
+            "Repetitions",
+            min_value=1,
+            max_value=MAX_REPETITIONS,
+            value=5,
+            step=1,
+            key="rf_bench_reps",
+        )
+    with b_c3:
+        st.markdown("<div style='height: 1.55rem;'></div>", unsafe_allow_html=True)
+        run_bench_btn = st.button(
+            "⚡ Run Benchmark & Optimization Analysis",
+            key="rf_bench_run_btn",
+            type="primary",
+            width="stretch",
+        )
+    with b_c4:
+        st.markdown("<div style='height: 1.55rem;'></div>", unsafe_allow_html=True)
+        clear_bench_btn = st.button(
+            "🧹 Clear Benchmark",
+            key="rf_bench_clear_btn",
+            type="secondary",
+            disabled=(st.session_state.get("rf_benchmark_result") is None),
+            width="stretch",
+        )
+
+    if clear_bench_btn:
+        st.session_state["rf_benchmark_result"] = None
+        st.rerun()
+
+    if run_bench_btn:
+        with st.spinner("Running compiler & VM benchmark repetitions..."):
+            bench_out = run_benchmark(
+                source_code=active_source_text,
+                source_filename=active_file_label,
+                input_types=input_types,
+                runtime_inputs=runtime_inputs,
+                warmup_runs=int(bench_warmup),
+                repetitions=int(bench_reps),
+            )
+        st.session_state["rf_benchmark_result"] = bench_out
+        st.rerun()
+
+    bench_res = st.session_state.get("rf_benchmark_result")
+    if bench_res is not None and bench_res.source_fingerprint != bench_fp:
+        bench_res = None
+
+    if bench_res is None:
+        render_empty_stage(
+            "⏱️",
+            "No Benchmark Data Collected",
+            "Configure warm-up runs and repetitions above, then click <b>⚡ Run Benchmark &amp; Optimization Analysis</b>.",
+        )
+    else:
+        if bench_res.status != "COMPLETED":
+            st.error(
+                f"⚠️ Benchmark ended with status **{bench_res.status}** at `{bench_res.failed_stage or 'Unknown'}`: "
+                f"{bench_res.error_message or 'See details below.'}"
+            )
+
+        bm_c1, bm_c2, bm_c3, bm_c4 = st.columns(4)
+        with bm_c1:
+            comp_mean = (
+                f"{bench_res.compilation_total_stats.mean_ms:.3f} ms"
+                if bench_res.compilation_total_stats and bench_res.compilation_total_stats.samples_ms
+                else "Not Available"
+            )
+            st.metric("Mean Total Compile (01–06)", comp_mean)
+        with bm_c2:
+            exec_mean = (
+                f"{bench_res.execution_stats.mean_ms:.3f} ms"
+                if bench_res.execution_stats and bench_res.execution_stats.samples_ms
+                else "Not Executed"
+            )
+            st.metric("Mean VM Execution (07)", exec_mean)
+        with bm_c3:
+            st.metric(
+                "VM Steps Executed",
+                bench_res.execution_step_count if bench_res.execution_step_count is not None else "N/A",
+            )
+        with bm_c4:
+            bench_rep_txt = build_benchmark_report(bench_res)
+            bench_rep_fname = f"{sanitize_export_stem(active_file_label)}_benchmark_report.txt"
+            st.download_button(
+                label="⬇️ Download Benchmark Report (.txt)",
+                data=bench_rep_txt.encode("utf-8"),
+                file_name=bench_rep_fname,
+                mime="text/plain",
+                key="rf_bench_dl_report_btn",
+                type="secondary",
+                width="stretch",
+            )
+
+        # Stage Timing Table
+        timing_rows = []
+        all_timing_entries = [*bench_res.stage_stats]
+        if bench_res.compilation_total_stats:
+            all_timing_entries.append(bench_res.compilation_total_stats)
+        if bench_res.execution_stats:
+            all_timing_entries.append(bench_res.execution_stats)
+
+        for st_stat in all_timing_entries:
+            timing_rows.append(
+                {
+                    "Operation": st_stat.stage_name,
+                    "Mean (ms)": f"{st_stat.mean_ms:.4f}" if st_stat.samples_ms else "N/A",
+                    "Median (ms)": f"{st_stat.median_ms:.4f}" if st_stat.samples_ms else "N/A",
+                    "Min (ms)": f"{st_stat.min_ms:.4f}" if st_stat.samples_ms else "N/A",
+                    "Max (ms)": f"{st_stat.max_ms:.4f}" if st_stat.samples_ms else "N/A",
+                    "Succeeded": st_stat.succeeded_runs,
+                    "Failed": st_stat.failed_runs,
+                }
+            )
+        st.dataframe(timing_rows, width="stretch", height=320)
+
+        # Benchmark Charts (real measured datasets only)
+        chart_c1, chart_c2 = st.columns(2)
+        with chart_c1:
+            st.caption("Average Compilation Stage Times (ms)")
+            stage_chart_rows = [
+                {"Stage": s.stage_name, "Mean (ms)": s.mean_ms}
+                for s in bench_res.stage_stats
+                if s.samples_ms
+            ]
+            if stage_chart_rows:
+                st.bar_chart(stage_chart_rows, x="Stage", y="Mean (ms)", sort=False, width="stretch", height=230)
+            else:
+                st.info("Insufficient successful stage samples to render stage timing chart.")
+
+        with chart_c2:
+            st.caption("VM Execution Time Across Measured Repetitions (ms)")
+            if bench_res.execution_stats and bench_res.execution_stats.samples_ms:
+                exec_series = [
+                    {"Run": f"Run {i + 1}", "Time (ms)": val}
+                    for i, val in enumerate(bench_res.execution_stats.samples_ms)
+                ]
+                st.line_chart(exec_series, x="Run", y="Time (ms)", width="stretch", height=230)
+            else:
+                st.info("Execution timing chart unavailable (Stage 07 did not execute).")
+
+        # Optimization Analysis Section
+        st.markdown("#### ⚡ TAC Optimization Analysis")
+        opt_a = bench_res.optimization_analysis
+        if not opt_a.available:
+            st.info("Optimization analysis is unavailable because compilation halted before Code Optimization.")
+        else:
+            oa1, oa2, oa3, oa4 = st.columns(4)
+            with oa1:
+                st.metric("Original TAC Instructions", opt_a.raw_instruction_count)
+            with oa2:
+                st.metric("Optimized TAC Instructions", opt_a.optimized_instruction_count)
+            with oa3:
+                st.metric("Instructions Removed", opt_a.instructions_removed)
+            with oa4:
+                pct_label = (
+                    f"{opt_a.reduction_percentage:.2f}%"
+                    if opt_a.has_meaningful_ratio
+                    else "N/A (0 Original)"
+                )
+                st.metric("Reduction Percentage", pct_label)
+
+            st.caption(f"ℹ️ {opt_a.note}")
+            tac_chart_rows = [
+                {"IR Form": "Original TAC", "Instructions": opt_a.raw_instruction_count},
+                {"IR Form": "Optimized TAC", "Instructions": opt_a.optimized_instruction_count},
+            ]
+            st.bar_chart(tac_chart_rows, x="IR Form", y="Instructions", sort=False, width="stretch", height=210)
+
+            tac_l_col, tac_r_col = st.columns(2)
+            with tac_l_col:
+                st.caption(f"Original TAC ({opt_a.raw_instruction_count} instructions)")
+                st.code("\n".join(opt_a.original_tac_lines) or "// Empty", language="text")
+            with tac_r_col:
+                st.caption(f"Optimized TAC ({opt_a.optimized_instruction_count} instructions)")
+                st.code("\n".join(opt_a.optimized_tac_lines) or "// Empty", language="text")
+
+            if opt_a.transformations:
+                with st.expander(f"Applied Transformations ({len(opt_a.transformations)})"):
+                    st.code("\n".join(opt_a.transformations), language="text")
+            else:
+                st.caption("No constant folding, propagation, or dead temporary eliminations occurred.")

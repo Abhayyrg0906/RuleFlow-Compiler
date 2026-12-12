@@ -177,6 +177,16 @@ RuleFlow-Compiler/
 │   │   ├── __init__.py
 │   │   └── generator.py                # PythonCodeGenerator & PythonCodeGenerationError
 │   ├── export_studio.py                # Verified artifact formatting & ZIP export builder
+│   ├── testing/
+│   │   ├── __init__.py
+│   │   ├── engine.py                   # Typed comparison, fingerprint validation & batch runner
+│   │   ├── models.py                   # TestCase, TestStatus, BatchTestSuiteResult
+│   │   └── report.py                   # UTF-8 test suite report formatter
+│   ├── benchmark/
+│   │   ├── __init__.py
+│   │   ├── engine.py                   # Per-stage perf_counter instrumentation & optimization stats
+│   │   ├── models.py                   # StageTimingStats, OptimizationAnalysis, BenchmarkResult
+│   │   └── report.py                   # UTF-8 benchmark & optimization report formatter
 │   ├── execution/
 │   │   ├── __init__.py
 │   │   ├── errors.py                   # ExecutionError
@@ -195,6 +205,7 @@ RuleFlow-Compiler/
 └── tests/                              # Automated test suite
     ├── __init__.py
     ├── test_audit_module4.py
+    ├── test_benchmark_studio.py
     ├── test_diagnostics.py
     ├── test_execution.py
     ├── test_export_studio.py
@@ -206,6 +217,7 @@ RuleFlow-Compiler/
     ├── test_python_codegen.py
     ├── test_semantic.py
     ├── test_structure.py
+    ├── test_testing_lab.py
     └── test_ui.py
 ```
 
@@ -406,7 +418,21 @@ RuleFlow_Export/
 └── README.txt
 ```
 
-Failed or skipped stages are omitted from the ZIP archive (no placeholder outputs, secrets, virtual environments, or Git metadata are ever included).
+Failed or skipped stages are omitted from the ZIP archive (no placeholder outputs, secrets, virtual environments, or Git metadata are ever included). When fresh Testing Lab or Benchmark Studio runs exist for the active program fingerprint, `reports/test_report.txt` and `reports/benchmark_report.txt` are included automatically.
+
+---
+
+## 🧪 Compiler Testing Lab & Benchmark Studio
+
+### Compiler Testing Lab (`ruleflow/testing/`, Tab `🧪 Testing Lab`)
+- **Test Case Manager**: Create, edit, duplicate, enable/disable, and delete (with confirmation) per-program test cases specifying external input assignments (`name = value`) and expected outputs without `eval()` or `exec()`.
+- **Strict Type Validation & Fingerprint Safety**: External inputs are validated against configured `INTEGER`, `DECIMAL`, `STRING`, and `BOOLEAN` types before execution. Every test case stores a SHA-256 `source_fingerprint`; if the program source or external input types change, incompatible cases are flagged and blocked from running silently until re-synced or updated.
+- **Type-Aware Comparison & Batch Runner**: Compiles the active program once and executes each enabled test via `Executor`, distinguishing `PASS`, `FAIL` (expected vs. actual mismatch with `1e-6` tolerance for `DECIMAL`, strict type separation for `BOOLEAN`/`STRING`), `ERROR` (validation/compilation/runtime failures), and `SKIPPED`. Includes outcome distribution chart, detailed per-test inspector, and downloadable UTF-8 test report.
+
+### Benchmark & Optimization Studio (`ruleflow/benchmark/`, Tab `⏱️ Benchmark Studio`)
+- **Methodology**: Uses `time.perf_counter()` around pure compiler stages (Lexer, Parser, Semantic Analysis, IR Generation, Code Optimization, Target Code Generation) and separately around `Executor.execute()`, excluding Streamlit UI rendering overhead. Supports configurable warm-up runs (`0–10`) and measured repetitions (`1–100`), computing real `mean`, `median`, `min`, and `max` durations in milliseconds while preserving failed-run counts cleanly.
+- **Optimization Analysis & Visualization**: Compares raw vs. optimized TAC instruction counts, removed instructions, and reduction percentage (`((Original - Optimized) / Original) * 100`, safely handling `0` instructions), alongside the optimizer transformation log and charts for stage timings, repetition VM runtimes, and TAC reduction.
+- **Limitations**: Sub-millisecond timings in single-process Python reflect OS scheduling jitter, and static TAC instruction reductions do not automatically translate to proportional runtime speedups.
 
 ---
 

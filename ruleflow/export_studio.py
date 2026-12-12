@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ruleflow.ast.nodes import ASTNode
+from ruleflow.benchmark import build_benchmark_report
+from ruleflow.testing import build_test_report, compute_source_fingerprint
 
 EXPORT_ROOT_DIR = "RuleFlow_Export"
 
@@ -555,6 +557,8 @@ def collect_export_artifacts(
     input_types: Optional[Dict[str, str]] = None,
     pipeline_results: Optional[Dict[str, Any]] = None,
     py_conv_result: Optional[Dict[str, Any]] = None,
+    test_suite_result: Optional[Any] = None,
+    benchmark_result: Optional[Any] = None,
     timestamp: Optional[datetime] = None,
 ) -> Dict[str, Any]:
     """Assemble validated, non-stale export artifacts and downloadable ZIP payload."""
@@ -563,6 +567,7 @@ def collect_export_artifacts(
     py_filename = build_export_filename(source_label, "py")
     stem = sanitize_export_stem(source_label)
     ts = timestamp or datetime.now()
+    current_fp = compute_source_fingerprint(clean_source, input_types)
 
     fresh_pipe = _resolve_fresh_pipeline(pipeline_results, clean_source)
     fresh_py = _resolve_fresh_py_conv(py_conv_result, clean_source, input_types)
@@ -664,6 +669,16 @@ def collect_export_artifacts(
     else:
         omitted_notes.append(f"{EXPORT_ROOT_DIR}/reports/execution_report.txt: VM Rule Execution not executed.")
 
+    test_report_text: Optional[str] = None
+    if test_suite_result is not None and getattr(test_suite_result, "source_fingerprint", None) == current_fp:
+        test_report_text = build_test_report(test_suite_result, timestamp=ts)
+        zip_entries[f"{EXPORT_ROOT_DIR}/reports/test_report.txt"] = test_report_text
+
+    benchmark_report_text: Optional[str] = None
+    if benchmark_result is not None and getattr(benchmark_result, "source_fingerprint", None) == current_fp:
+        benchmark_report_text = build_benchmark_report(benchmark_result)
+        zip_entries[f"{EXPORT_ROOT_DIR}/reports/benchmark_report.txt"] = benchmark_report_text
+
     readme_path = f"{EXPORT_ROOT_DIR}/README.txt"
     included_paths = [*zip_entries.keys(), readme_path]
     readme_text = build_archive_readme(
@@ -688,6 +703,8 @@ def collect_export_artifacts(
         "diagnostics_filename": f"{stem}_diagnostics.txt",
         "execution_filename": f"{stem}_execution_report.txt",
         "compilation_report_filename": f"{stem}_compilation_report.txt",
+        "test_report_filename": f"{stem}_test_report.txt",
+        "benchmark_report_filename": f"{stem}_benchmark_report.txt",
         "zip_filename": f"{stem}_RuleFlow_Export.zip",
         "source_text": clean_source,
         "python_code": python_code,
@@ -696,6 +713,8 @@ def collect_export_artifacts(
         "diagnostics_text": diagnostics_text,
         "execution_text": execution_text,
         "compilation_report_text": compilation_report_text,
+        "test_report_text": test_report_text,
+        "benchmark_report_text": benchmark_report_text,
         "readme_text": readme_text,
         "zip_paths": list(zip_entries.keys()),
         "omitted_notes": omitted_notes,
