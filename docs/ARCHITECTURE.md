@@ -70,24 +70,25 @@ Located in `ruleflow/diagnostics/`, diagnostics unify error and warning reportin
 - **`DiagnosticReporter` (`reporter.py`)**: Accumulates errors and warnings across recovery passes, auto-populates `source_line` snippets, and provides `has_errors()`, `get_errors()`, `get_warnings()`, and `format_all()`.
 - **`DiagnosticFormatter` (`formatter.py`)**: Renders human-readable source context blocks with line gutters and caret (`^^^^`) underlines, plus `format_tokens_for_display()` to stringify mixed-type token values for PyArrow DataFrame display.
 - **`suggestions.py`**: Uses `difflib.get_close_matches` to suggest nearby variable names, built-ins, or RuleFlow keywords.
-- **`highlighter.py`**: Single-pass regex scanner (`highlight_ruleflow_html`) producing dark IDE HTML syntax highlighting with line numbers using zero external dependencies.
+- **`highlighter.py`**: Single-pass regex scanner (`highlight_ruleflow_html`) aligned with Lexer rules (`//` and `#` comments, keywords, built-ins, types, literals, operators) producing Obsidian Black & Clean Arctic HTML syntax highlighting with line numbers, target-line focus, and Find/Replace match spans using zero external dependencies.
 
 ---
 
-## 4. Streamlit UI Architecture (`app.py`)
+## 4. Streamlit UI & IDE Architecture (`app.py`, `ruleflow/ide/`)
 
-`app.py` wraps the compiler pipeline in a stateful, dark-themed workbench:
+`app.py` wraps the compiler pipeline in a stateful IDE workbench backed by `ruleflow/ide/` (`find_replace.py`, `editor_assist.py`, `navigation.py`):
 
 1. **Sidebar Workspace (`WORKSPACE` & `COMPILER SPECS`)**:
    - Discovers all `.rf` programs in `examples/`.
-   - Clears stale `st.session_state["pipeline_results"]` automatically when switching examples.
+   - Clears stale `st.session_state["pipeline_results"]` automatically when switching examples and displays an active project / standalone status card.
    - Provides expandable inputs for declared external variable types (`name: TYPE`) and runtime values (`name = value`).
 2. **Connected 9-Node Architecture Visualizer (`build_architecture_pipeline_html`)**:
    - Uses `st.empty()` (`arch_placeholder`) to show live `RUNNING` state transitions with gradient beam animations during compilation, settling into static `✓ PASS` / `✕ FAIL` / `SKIPPED` / `BLOCKED` cards and an accurate `0%`–`100%` execution progress bar when compilation finishes or halts.
    - Uses `clean_html_markup()` to strip line indentation so Streamlit's Markdown parser renders raw HTML cleanly without code-block leakage.
-3. **KPI Strip & Multi-Mode Source Playground**:
-   - Displays active source file/line count, pipeline status, diagnostic count, and VM step count.
-   - Offers **Interactive Editor**, **Split View** (live editor + line-numbered syntax preview), and **Syntax View**, plus **Reset Editor** and **Clear Editor** controls with immediate stale-result invalidation.
-4. **Diagnostics Panel & 11 Workspace Tabs**:
-   - Renders severity/category cards with caret snippets when errors occur, or a clean status banner when zero diagnostics exist.
-   - Organizes outputs into 7 compiler tabs (`01. Lexer` through `07. Execution`), **`🐍 Python Conversion`** Studio (single-pane or side-by-side DSL comparison, UTF-8 copy buffer, `.py` download), **`📦 Export Studio`** (individual artifact downloads, compilation summary report, in-memory `RuleFlow_Export.zip` archive via `ruleflow/export_studio.py`, and active workspace project ZIP bundle), **`🧪 Testing Lab`** (`ruleflow/testing/`), **`⏱️ Benchmark Studio`** (`ruleflow/benchmark/`), and **`🗂️ Project Workspace`** (`ruleflow/workspace/` — server-side persistent multi-file `.rf` projects, named input profiles, project-scoped Testing Lab suites, unsaved-change guards, and validated `.zip` project import/export).
+3. **KPI Strip, IDE Editor, Find/Replace & Shortcut Assist**:
+   - Displays active source file/line count, pipeline status, diagnostic count, and VM step count, plus active filename, unsaved-change indicator, target-line pill, and bracket balance badge (`check_bracket_balance()`).
+   - Uses Streamlit `st.text_area` (`key="rf_source_code"`) + `highlight_ruleflow_html()` across **Interactive Editor**, **Split View**, and **Syntax View** with zero extra packages, paired with an unobtrusive `st.iframe` keyboard bridge (`Tab`/block auto-indent, `()`/`""` auto-close, `Ctrl+S`, `Ctrl+Enter`, `Ctrl+F`, `Ctrl+H`, native `Ctrl+Z`/`Ctrl+Y`, and scroll-to-line).
+   - Provides explicit `💾 Save Active File`, `📐 Format Indent` (`format_ruleflow_indentation()`), **Reset Editor**, **Clear Editor**, and **🔍 Find & Replace** (`find_matches()`, `replace_single_match()`, `replace_all_matches()`).
+4. **Actionable Diagnostics Navigator, Execution Console & 12 Workspace Tabs**:
+   - Side-by-side **Problems & Diagnostics Navigator** (`extract_diagnostic_targets()`) and **IDE Execution Console** (`build_execution_console_state()`): diagnostics distinguish category, severity, code, filename, and real line/column coordinates, with `📍 Go to Line ...` navigation (respecting unsaved changes across multi-file projects). Execution Console displays status pills (`Ready`, `Compiling`, `Compilation Successful`, `Compilation Failed`, `Execution Successful`, `Runtime Error`), genuine `perf_counter()` durations, separated Standard Output vs. Error streams, VM trace, and Clear/Restore controls.
+   - Organizes detailed artifacts into 7 compiler tabs (`01. Lexer` through `07. Execution`), **`🐍 Python Conversion`** Studio, **`📦 Export Studio`**, **`🧪 Testing Lab`** (`ruleflow/testing/`), **`⏱️ Benchmark Studio`** (`ruleflow/benchmark/`), and **`🗂️ Project Workspace`** (`ruleflow/workspace/`).

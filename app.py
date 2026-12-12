@@ -7,6 +7,7 @@ visualizing the complete pipeline from source code to TAC virtual machine execut
 import html
 import json
 import os
+import time
 import uuid
 from pathlib import Path
 from typing import Dict, Any, List, Optional
@@ -36,6 +37,16 @@ from ruleflow.testing import (
 )
 from ruleflow.python_codegen import PythonCodeGenerationError, PythonCodeGenerator
 from ruleflow.execution import Executor, ExecutionError
+from ruleflow.ide import (
+    build_execution_console_state,
+    check_bracket_balance,
+    extract_diagnostic_targets,
+    find_matches,
+    format_ruleflow_indentation,
+    line_col_to_char_offset,
+    replace_all_matches,
+    replace_single_match,
+)
 from ruleflow.workspace import (
     ArchiveSecurityError,
     MalformedWorkspaceError,
@@ -1460,6 +1471,121 @@ button[kind="secondary"]:hover:not(:disabled) {{
     margin-top: 0.45rem;
 }}
 
+/* Phase 9: Execution Console & IDE Workbench */
+.rf-console-card {{
+    background: var(--bg-panel);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 0.85rem 1rem;
+    margin: 0.5rem 0 0.85rem 0;
+    box-shadow: var(--shadow-card);
+}}
+
+.rf-console-header {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    padding-bottom: 0.55rem;
+    border-bottom: 1px solid var(--border-color);
+    margin-bottom: 0.65rem;
+}}
+
+.rf-console-title {{
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}}
+
+.rf-console-metrics {{
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    color: var(--text-secondary);
+}}
+
+.rf-console-chip {{
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    padding: 0.14rem 0.55rem;
+    font-size: 0.71rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}}
+
+.rf-console-chip.status-exec-success {{
+    color: var(--color-success);
+    border-color: var(--color-success-border);
+    background: var(--color-success-soft);
+}}
+
+.rf-console-chip.status-compile-success {{
+    color: var(--accent-secondary);
+    border-color: var(--accent-secondary);
+    background: var(--accent-secondary-soft);
+}}
+
+.rf-console-chip.status-compiling {{
+    color: var(--color-warning);
+    border-color: var(--color-warning-border);
+    background: var(--color-warning-soft);
+}}
+
+.rf-console-chip.status-compile-failed,
+.rf-console-chip.status-runtime-error {{
+    color: var(--color-error);
+    border-color: var(--color-error-border);
+    background: var(--color-error-soft);
+}}
+
+.rf-console-stream {{
+    background: var(--bg-editor);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    padding: 0.65rem 0.85rem;
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    line-height: 1.55;
+    max-height: 210px;
+    overflow-y: auto;
+    color: var(--text-primary);
+}}
+
+.rf-console-stream.is-error {{
+    border-color: var(--color-error-border);
+    background: var(--diag-bg);
+    color: var(--color-error);
+}}
+
+.rf-editor-target-pill {{
+    font-size: 0.66rem;
+    font-weight: 700;
+    color: var(--accent-secondary);
+    background: var(--accent-secondary-soft);
+    border: 1px solid var(--accent-secondary);
+    padding: 0.08rem 0.45rem;
+    border-radius: 999px;
+    font-family: var(--font-mono);
+}}
+
+.rf-bracket-warn-pill {{
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: var(--color-warning);
+    background: var(--color-warning-soft);
+    border: 1px solid var(--color-warning-border);
+    padding: 0.08rem 0.42rem;
+    border-radius: 999px;
+    font-family: var(--font-mono);
+}}
+
 .rf-diag-clean-state {{
     background: var(--clean-bg);
     border: 1px solid var(--color-success-border);
@@ -2652,7 +2778,9 @@ def _run_single_stage(
             results["target_code"] = codegen.generate()
         elif stage_idx == 6:
             executor = Executor(results["target_code"], symbol_table=results.get("symbol_table", {}))
+            exec_t0 = time.perf_counter()
             execution_result = executor.execute(runtime_inputs)
+            results["execution_duration_ms"] = (time.perf_counter() - exec_t0) * 1000.0
             results["execution_result"] = execution_result
             if execution_result.status == "failed" and execution_result.diagnostic:
                 results["failed_stage"] = 6
@@ -3070,7 +3198,7 @@ def _get_workspace_manager() -> WorkspaceManager:
 
 
 def _invalidate_transient_results() -> None:
-    """Clear compilation, conversion, test-run, and benchmark outputs across switches."""
+    """Clear compilation, conversion, test-run, benchmark, and console outputs across switches."""
     st.session_state["pipeline_results"] = None
     st.session_state["rf_py_conv_result"] = None
     st.session_state["rf_py_copy_confirmed"] = False
@@ -3078,6 +3206,9 @@ def _invalidate_transient_results() -> None:
     st.session_state["rf_test_suite_result"] = None
     st.session_state["rf_benchmark_result"] = None
     st.session_state["rf_test_confirm_delete_id"] = None
+    st.session_state["rf_editor_target_line"] = None
+    st.session_state["rf_editor_target_col"] = None
+    st.session_state["rf_console_cleared"] = False
 
 
 def _apply_workspace_project_load(manager: WorkspaceManager, project_id: str) -> None:
@@ -3193,6 +3324,28 @@ if "rf_ws_confirm_delete_file" not in st.session_state:
     st.session_state["rf_ws_confirm_delete_file"] = None
 if "rf_ws_notice" not in st.session_state:
     st.session_state["rf_ws_notice"] = None
+if "rf_editor_target_line" not in st.session_state:
+    st.session_state["rf_editor_target_line"] = None
+if "rf_editor_target_col" not in st.session_state:
+    st.session_state["rf_editor_target_col"] = None
+if "rf_editor_jump_nonce" not in st.session_state:
+    st.session_state["rf_editor_jump_nonce"] = 0
+if "rf_find_query" not in st.session_state:
+    st.session_state["rf_find_query"] = ""
+if "rf_replace_query" not in st.session_state:
+    st.session_state["rf_replace_query"] = ""
+if "rf_find_case_sensitive" not in st.session_state:
+    st.session_state["rf_find_case_sensitive"] = False
+if "rf_find_whole_word" not in st.session_state:
+    st.session_state["rf_find_whole_word"] = False
+if "rf_find_match_idx" not in st.session_state:
+    st.session_state["rf_find_match_idx"] = 0
+if "rf_find_open" not in st.session_state:
+    st.session_state["rf_find_open"] = False
+if "rf_ide_notice" not in st.session_state:
+    st.session_state["rf_ide_notice"] = None
+if "rf_console_cleared" not in st.session_state:
+    st.session_state["rf_console_cleared"] = False
 
 with st.sidebar:
     render_html(
@@ -3664,14 +3817,43 @@ with ws_col_tools:
 editor_height = 460 if expand_editor else 250
 chrome_placeholder = st.empty()
 
+_cur_buf_preview = st.session_state.get("rf_source_code", default_code)
+_find_q_cur = st.session_state.get("rf_find_query", "")
+_find_cs_cur = bool(st.session_state.get("rf_find_case_sensitive", False))
+_find_ww_cur = bool(st.session_state.get("rf_find_whole_word", False))
+_pre_matches = find_matches(_cur_buf_preview, _find_q_cur, case_sensitive=_find_cs_cur, whole_word=_find_ww_cur)
+_match_idx_cur = st.session_state.get("rf_find_match_idx", 0)
+if _pre_matches:
+    _match_idx_cur = max(0, min(_match_idx_cur, len(_pre_matches) - 1))
+    _active_span_cur = (_pre_matches[_match_idx_cur].start, _pre_matches[_match_idx_cur].end)
+else:
+    _match_idx_cur = 0
+    _active_span_cur = None
+_target_line_cur = st.session_state.get("rf_editor_target_line")
+_target_col_cur = st.session_state.get("rf_editor_target_col")
+
 if editor_view_mode == "✏️ Interactive Editor":
     source_code = st.text_area(
         "RuleFlow DSL Source Code",
         height=editor_height,
         key="rf_source_code",
         label_visibility="collapsed",
-        help="Enter RuleFlow DSL code to pass through the compiler pipeline.",
+        help="Enter RuleFlow DSL code (supports Tab/Auto-Indent, Ctrl+S, Ctrl+Enter, Ctrl+F, Ctrl+H, Ctrl+Z/Y).",
     )
+    if _target_line_cur or _find_q_cur:
+        st.caption("🔢 Line-Numbered Highlighted View (Target Line / Search Matches)")
+        render_html(
+            highlight_ruleflow_html(
+                source_code,
+                max_height=min(240, editor_height),
+                theme=active_theme,
+                highlight_line=_target_line_cur,
+                search_query=_find_q_cur,
+                search_case_sensitive=_find_cs_cur,
+                search_whole_word=_find_ww_cur,
+                active_match_span=_active_span_cur,
+            )
+        )
 elif editor_view_mode == "🔀 Split View":
     col_edit, col_prev = st.columns(2)
     with col_edit:
@@ -3681,7 +3863,7 @@ elif editor_view_mode == "🔀 Split View":
             height=editor_height,
             key="rf_source_code",
             label_visibility="collapsed",
-            help="Enter RuleFlow DSL code to pass through the compiler pipeline.",
+            help="Enter RuleFlow DSL code (supports Tab/Auto-Indent, Ctrl+S, Ctrl+Enter, Ctrl+F, Ctrl+H, Ctrl+Z/Y).",
         )
     with col_prev:
         st.caption("✨ Syntax Highlighting & Line Numbers")
@@ -3691,6 +3873,11 @@ elif editor_view_mode == "🔀 Split View":
                 max_height=editor_height,
                 min_height=editor_height,
                 theme=active_theme,
+                highlight_line=_target_line_cur,
+                search_query=_find_q_cur,
+                search_case_sensitive=_find_cs_cur,
+                search_whole_word=_find_ww_cur,
+                active_match_span=_active_span_cur,
             )
         )
 else:  # Syntax View
@@ -3699,6 +3886,11 @@ else:  # Syntax View
             st.session_state.get("rf_source_code", default_code),
             max_height=editor_height,
             theme=active_theme,
+            highlight_line=_target_line_cur,
+            search_query=_find_q_cur,
+            search_case_sensitive=_find_cs_cur,
+            search_whole_word=_find_ww_cur,
+            active_match_span=_active_span_cur,
         )
     )
     with st.expander("✏️ Open Editable Plain-Text Input"):
@@ -3712,6 +3904,23 @@ else:  # Syntax View
 is_source_modified = source_code != baseline_code
 editor_line_count = len(source_code.splitlines()) if source_code else 0
 editor_char_count = len(source_code)
+_bracket_status = check_bracket_balance(source_code)
+_bracket_pill_html = (
+    ""
+    if _bracket_status.balanced
+    else (
+        f'<span class="rf-bracket-warn-pill">Unmatched Paren: '
+        f'L{(_bracket_status.unclosed_openings or _bracket_status.unexpected_closings)[0].line}:'
+        f'C{(_bracket_status.unclosed_openings or _bracket_status.unexpected_closings)[0].column}</span>'
+    )
+)
+_target_pill_html = (
+    f'<span class="rf-editor-target-pill">Target: Line {_target_line_cur}'
+    + (f", Col {_target_col_cur}" if _target_col_cur else "")
+    + "</span>"
+    if _target_line_cur
+    else ""
+)
 modified_pill_html = (
     '<span class="rf-editor-dirty-pill">Unsaved Changes</span>'
     if (is_source_modified and _active_proj_id)
@@ -3725,8 +3934,10 @@ render_html_into(
             <span class="rf-editor-dot"></span>
             <span>{html.escape(active_editor_tab_label)}</span>
             {modified_pill_html}
+            {_target_pill_html}
+            {_bracket_pill_html}
         </div>
-        <div class="rf-editor-meta">RuleFlow DSL • UTF-8 • {editor_line_count} line(s) • {editor_char_count} chars • {editor_height}px</div>
+        <div class="rf-editor-meta">RuleFlow DSL • UTF-8 • {editor_line_count} line(s) • {editor_char_count} chars • () {"OK" if _bracket_status.balanced else "Unbalanced"} • {editor_height}px</div>
     </div>
     """,
 )
@@ -3806,7 +4017,357 @@ if clear_btn:
     st.session_state["rf_py_download_prepared"] = None
     st.session_state["rf_test_suite_result"] = None
     st.session_state["rf_benchmark_result"] = None
+    st.session_state["rf_editor_target_line"] = None
+    st.session_state["rf_editor_target_col"] = None
+    st.session_state["rf_console_cleared"] = False
     st.rerun()
+
+# -------------------------------------------------------------
+# Phase 9: IDE Editing Toolbar, Find & Replace, and Shortcut Bridge
+# (Placed after btn_col1..5 so button[0..4] indices remain unchanged)
+# -------------------------------------------------------------
+_ide_notice = st.session_state.pop("rf_ide_notice", None)
+if _ide_notice:
+    _n_kind, _n_text = _ide_notice
+    if _n_kind == "success":
+        st.success(_n_text)
+    elif _n_kind == "warning":
+        st.warning(_n_text)
+    elif _n_kind == "error":
+        st.error(_n_text)
+    else:
+        st.info(_n_text)
+
+ide_tb1, ide_tb2, ide_tb3, ide_tb4 = st.columns([1.9, 1.9, 2.0, 4.2])
+with ide_tb1:
+    if st.button(
+        "💾 Save Active File",
+        key="rf_ide_save_btn",
+        type="secondary",
+        disabled=(not bool(_active_proj_id and _active_proj_file)),
+        width="stretch",
+        help="Save active .rf file to workspace/ disk (Ctrl+S in active project).",
+    ):
+        try:
+            _get_workspace_manager().save_source_file(
+                _active_proj_id,
+                _active_proj_file,
+                source_code,
+                set_active=True,
+            )
+            st.session_state["rf_saved_file_content"] = source_code
+            st.session_state["rf_ide_notice"] = ("success", f"Saved '{_active_proj_file}' to workspace/.")
+            st.rerun()
+        except WorkspaceError as exc:
+            st.error(f"Could not save file: {exc}")
+with ide_tb2:
+    if st.button(
+        "📐 Format Indent",
+        key="rf_ide_format_btn",
+        type="secondary",
+        disabled=(not source_code.strip()),
+        width="stretch",
+        help="Re-indent RuleFlow blocks (RULE, FUNCTION, IF/ELSE IF/ELSE, WHILE, END).",
+    ):
+        formatted_code = format_ruleflow_indentation(source_code)
+        if formatted_code != source_code:
+            st.session_state["_rf_apply_source_code"] = formatted_code
+            st.session_state["rf_ide_notice"] = ("success", "Applied RuleFlow block indentation.")
+            st.rerun()
+        else:
+            st.info("Source indentation is already aligned with RuleFlow blocks.")
+with ide_tb3:
+    if st.button(
+        "🧹 Clear Highlight" if _target_line_cur else "🔍 Toggle Find",
+        key="rf_ide_quick_action_btn",
+        type="secondary",
+        width="stretch",
+        help="Clear active line target highlight or toggle Find & Replace panel.",
+    ):
+        if _target_line_cur:
+            st.session_state["rf_editor_target_line"] = None
+            st.session_state["rf_editor_target_col"] = None
+        else:
+            st.session_state["rf_find_open"] = not bool(st.session_state.get("rf_find_open", False))
+        st.rerun()
+with ide_tb4:
+    st.caption(
+        "Shortcuts: `Tab`/`Enter` Auto-Indent • `Ctrl+Enter` Run • `Ctrl+S` Save Project File • "
+        "`Ctrl+F` Find • `Ctrl+H` Replace • `Ctrl+Z/Y` Undo/Redo"
+    )
+
+with st.expander("🔍 Find & Replace in Active File", expanded=bool(st.session_state.get("rf_find_open", False) or _find_q_cur)):
+    fr_c1, fr_c2, fr_c3, fr_c4 = st.columns([3.0, 3.0, 1.8, 2.2])
+    with fr_c1:
+        find_query_val = st.text_input(
+            "Find Text",
+            key="rf_find_query",
+            placeholder="Search active .rf buffer...",
+        )
+    with fr_c2:
+        replace_query_val = st.text_input(
+            "Replace With",
+            key="rf_replace_query",
+            placeholder="Replacement text...",
+        )
+    with fr_c3:
+        st.markdown("<div style='height:0.35rem;'></div>", unsafe_allow_html=True)
+        find_case_val = st.checkbox("Case Sensitive", key="rf_find_case_sensitive")
+        find_word_val = st.checkbox("Whole Word", key="rf_find_whole_word")
+
+    active_matches = find_matches(
+        source_code,
+        find_query_val,
+        case_sensitive=find_case_val,
+        whole_word=find_word_val,
+    )
+    match_count = len(active_matches)
+    cur_match_idx = st.session_state.get("rf_find_match_idx", 0)
+    if match_count > 0:
+        cur_match_idx = max(0, min(cur_match_idx, match_count - 1))
+        st.session_state["rf_find_match_idx"] = cur_match_idx
+        cur_match = active_matches[cur_match_idx]
+        match_status_str = f"Match {cur_match_idx + 1} of {match_count} (Line {cur_match.line}, Col {cur_match.column})"
+    elif find_query_val:
+        st.session_state["rf_find_match_idx"] = 0
+        match_status_str = "0 matches found"
+    else:
+        st.session_state["rf_find_match_idx"] = 0
+        match_status_str = "Enter text to search active file"
+
+    with fr_c4:
+        st.markdown("<div style='height:1.55rem;'></div>", unsafe_allow_html=True)
+        st.caption(f"🔎 {match_status_str}")
+
+    fb1, fb2, fb3, fb4, fb5 = st.columns([1.4, 1.4, 2.0, 2.0, 3.2])
+    with fb1:
+        if st.button(
+            "◀ Prev Match",
+            key="rf_find_prev_btn",
+            type="secondary",
+            disabled=(match_count == 0),
+            width="stretch",
+        ):
+            new_idx = (cur_match_idx - 1) % match_count
+            chosen = active_matches[new_idx]
+            st.session_state["rf_find_match_idx"] = new_idx
+            st.session_state["rf_editor_target_line"] = chosen.line
+            st.session_state["rf_editor_target_col"] = chosen.column
+            st.session_state["rf_editor_jump_nonce"] = st.session_state.get("rf_editor_jump_nonce", 0) + 1
+            st.session_state["rf_find_open"] = True
+            st.rerun()
+    with fb2:
+        if st.button(
+            "▶ Next Match",
+            key="rf_find_next_btn",
+            type="secondary",
+            disabled=(match_count == 0),
+            width="stretch",
+        ):
+            new_idx = (cur_match_idx + 1) % match_count
+            chosen = active_matches[new_idx]
+            st.session_state["rf_find_match_idx"] = new_idx
+            st.session_state["rf_editor_target_line"] = chosen.line
+            st.session_state["rf_editor_target_col"] = chosen.column
+            st.session_state["rf_editor_jump_nonce"] = st.session_state.get("rf_editor_jump_nonce", 0) + 1
+            st.session_state["rf_find_open"] = True
+            st.rerun()
+    with fb3:
+        if st.button(
+            "🔄 Replace Current",
+            key="rf_replace_one_btn",
+            type="secondary",
+            disabled=(match_count == 0 or not find_query_val),
+            width="stretch",
+        ):
+            updated_src, replaced_cnt = replace_single_match(
+                source_code,
+                active_matches,
+                cur_match_idx,
+                replace_query_val,
+            )
+            if replaced_cnt > 0:
+                st.session_state["_rf_apply_source_code"] = updated_src
+                st.session_state["rf_find_open"] = True
+                st.session_state["rf_ide_notice"] = ("success", f"Replaced 1 occurrence in '{active_file_label}'.")
+                st.rerun()
+    with fb4:
+        if st.button(
+            "🔁 Replace All",
+            key="rf_replace_all_btn",
+            type="secondary",
+            disabled=(match_count == 0 or not find_query_val),
+            width="stretch",
+        ):
+            updated_src, replaced_cnt = replace_all_matches(
+                source_code,
+                find_query_val,
+                replace_query_val,
+                case_sensitive=find_case_val,
+                whole_word=find_word_val,
+            )
+            if replaced_cnt > 0:
+                st.session_state["_rf_apply_source_code"] = updated_src
+                st.session_state["rf_find_match_idx"] = 0
+                st.session_state["rf_find_open"] = True
+                st.session_state["rf_ide_notice"] = (
+                    "success",
+                    f"Replaced {replaced_cnt} occurrence(s) in '{active_file_label}'.",
+                )
+                st.rerun()
+    with fb5:
+        if match_count > 0:
+            cur_m = active_matches[cur_match_idx]
+            st.caption(f"Line preview: `{cur_m.line_preview.strip()[:60]}`")
+
+# Safe client-side keyboard shortcut, auto-indent, bracket-close & line-jump bridge
+_jump_offset_start = (
+    line_col_to_char_offset(source_code, int(_target_line_cur), _target_col_cur)
+    if _target_line_cur
+    else -1
+)
+_jump_offset_end = (
+    line_col_to_char_offset(source_code, int(_target_line_cur), 99999)
+    if _target_line_cur
+    else -1
+)
+_jump_nonce = int(st.session_state.get("rf_editor_jump_nonce", 0))
+_ide_bridge_html = f"""
+    <script>
+    (function() {{
+        try {{
+            const doc = window.parent.document;
+            if (!doc) return;
+            const findTa = () => doc.querySelector('textarea[aria-label="RuleFlow DSL Source Code"]');
+            const setNativeValue = (el, val) => {{
+                const proto = Object.getOwnPropertyDescriptor(window.parent.HTMLTextAreaElement.prototype, 'value');
+                if (proto && proto.set) {{
+                    proto.set.call(el, val);
+                }} else {{
+                    el.value = val;
+                }}
+                el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+            }};
+            const clickButtonByText = (substr) => {{
+                const btns = Array.from(doc.querySelectorAll('button'));
+                const target = btns.find(b => !b.disabled && (b.innerText || '').includes(substr));
+                if (target) {{ target.click(); return true; }}
+                return false;
+            }};
+            const focusInputByLabel = (ariaLbl) => {{
+                let inp = doc.querySelector('input[aria-label="' + ariaLbl + '"]');
+                if (!inp) {{
+                    const exp = Array.from(doc.querySelectorAll('summary')).find(s => (s.innerText || '').includes('Find & Replace'));
+                    if (exp) exp.click();
+                    setTimeout(() => {{
+                        const delayed = doc.querySelector('input[aria-label="' + ariaLbl + '"]');
+                        if (delayed) {{ delayed.focus(); delayed.select(); }}
+                    }}, 80);
+                }} else {{
+                    inp.focus();
+                    inp.select();
+                }}
+            }};
+
+            const bindEditor = () => {{
+                const ta = findTa();
+                if (!ta || ta.dataset.rfIdeBound === '1') return;
+                ta.dataset.rfIdeBound = '1';
+                ta.addEventListener('keydown', function(e) {{
+                    const mod = e.ctrlKey || e.metaKey;
+                    if (mod && !e.shiftKey && !e.altKey) {{
+                        const k = e.key.toLowerCase();
+                        if (k === 's') {{
+                            e.preventDefault();
+                            clickButtonByText('Save Active File');
+                            return;
+                        }}
+                        if (e.key === 'Enter') {{
+                            e.preventDefault();
+                            clickButtonByText('Run Compiler Pipeline');
+                            return;
+                        }}
+                        if (k === 'f') {{
+                            e.preventDefault();
+                            focusInputByLabel('Find Text');
+                            return;
+                        }}
+                        if (k === 'h') {{
+                            e.preventDefault();
+                            focusInputByLabel('Replace With');
+                            return;
+                        }}
+                    }}
+                    if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {{
+                        e.preventDefault();
+                        const s = ta.selectionStart, end = ta.selectionEnd;
+                        const val = ta.value;
+                        const indent = '    ';
+                        const nextVal = val.slice(0, s) + indent + val.slice(end);
+                        setNativeValue(ta, nextVal);
+                        ta.selectionStart = ta.selectionEnd = s + indent.length;
+                        return;
+                    }}
+                    if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {{
+                        const s = ta.selectionStart, end = ta.selectionEnd;
+                        const before = ta.value.slice(0, s);
+                        const lastNl = before.lastIndexOf('\\n');
+                        const curLine = before.slice(lastNl + 1);
+                        const wsMatch = curLine.match(/^([ \\t]*)/);
+                        let indent = wsMatch ? wsMatch[1] : '';
+                        const trimmed = curLine.trim();
+                        if (/^(RULE\\b.*:|FUNCTION\\b.*:|IF\\b.*\\bTHEN\\b|ELSE\\s+IF\\b.*\\bTHEN\\b|ELSE\\b|WHILE\\b.*\\bDO\\b)/i.test(trimmed)) {{
+                            indent += '    ';
+                        }} else if (/^END\\b/i.test(trimmed) && indent.length >= 4) {{
+                            indent = indent.slice(0, -4);
+                        }}
+                        if (indent.length > 0) {{
+                            e.preventDefault();
+                            const nextVal = ta.value.slice(0, s) + '\\n' + indent + ta.value.slice(end);
+                            setNativeValue(ta, nextVal);
+                            const cursor = s + 1 + indent.length;
+                            ta.selectionStart = ta.selectionEnd = cursor;
+                        }}
+                        return;
+                    }}
+                    if ((e.key === '(' || e.key === '"') && !e.ctrlKey && !e.metaKey && !e.altKey) {{
+                        const s = ta.selectionStart, end = ta.selectionEnd;
+                        if (s === end) {{
+                            const pair = e.key === '(' ? ')' : '"';
+                            e.preventDefault();
+                            const nextVal = ta.value.slice(0, s) + e.key + pair + ta.value.slice(end);
+                            setNativeValue(ta, nextVal);
+                            ta.selectionStart = ta.selectionEnd = s + 1;
+                        }}
+                    }}
+                }});
+            }};
+            bindEditor();
+            setTimeout(bindEditor, 180);
+
+            const jumpStart = {_jump_offset_start};
+            const jumpEnd = {_jump_offset_end};
+            const jumpNonce = {_jump_nonce};
+            if (jumpStart >= 0 && window.parent.__rfLastJumpNonce !== jumpNonce) {{
+                window.parent.__rfLastJumpNonce = jumpNonce;
+                const ta = findTa();
+                if (ta) {{
+                    ta.focus();
+                    ta.setSelectionRange(jumpStart, Math.max(jumpStart, jumpEnd));
+                    const lineNum = Math.max(1, {_target_line_cur or 1});
+                    ta.scrollTop = Math.max(0, (lineNum - 3) * 21);
+                }}
+                const targetPreview = doc.querySelector('.rf-code-line-target');
+                if (targetPreview) {{
+                    targetPreview.scrollIntoView({{ block: 'center', behavior: 'smooth' }});
+                }}
+            }}
+        }} catch (err) {{}}
+    }})();
+    </script>
+    """
+if hasattr(st, "iframe"):
+    st.iframe(_ide_bridge_html, width=1, height=1)
 
 # Distinct Compile vs Execution Workflow Banner
 if pipeline_results is None:
@@ -3952,6 +4513,9 @@ if (not _any_compile_or_convert_action) and (
 ):
     if _pipeline_stale:
         st.session_state["pipeline_results"] = None
+        st.session_state["rf_editor_target_line"] = None
+        st.session_state["rf_editor_target_col"] = None
+        st.session_state["rf_console_cleared"] = False
     if _py_conv_stale:
         st.session_state["rf_py_conv_result"] = None
         st.session_state["rf_py_copy_confirmed"] = False
@@ -3968,8 +4532,11 @@ if (not _any_compile_or_convert_action) and (
 if compile_and_run_btn or compile_only_btn or start_step_btn:
     mode_name = "step" if start_step_btn else ("full" if compile_and_run_btn else "compile_only")
     target_end_stage = 0 if start_step_btn else (6 if compile_and_run_btn else 5)
+    st.session_state["rf_console_cleared"] = False
     results: Dict[str, Any] = {
         "source_code": source_code,
+        "source_filename": active_file_label,
+        "project_id": _active_proj_id,
         "mode": mode_name,
         "last_completed_stage": -1,
         "failed_stage": None,
@@ -3987,6 +4554,8 @@ if compile_and_run_btn or compile_only_btn or start_step_btn:
         "python_code": None,
         "python_codegen_error": None,
         "execution_result": None,
+        "compile_duration_ms": None,
+        "execution_duration_ms": None,
     }
 
     spinner_msg = (
@@ -3994,6 +4563,7 @@ if compile_and_run_btn or compile_only_btn or start_step_btn:
         if start_step_btn
         else "Running RuleFlow compilation pipeline..."
     )
+    _comp_t0 = time.perf_counter()
     with st.spinner(spinner_msg):
         for s_idx in range(target_end_stage + 1):
             render_html_into(
@@ -4005,11 +4575,17 @@ if compile_and_run_btn or compile_only_btn or start_step_btn:
                     selected_stage_id=PIPELINE_STAGE_ORDER[s_idx + 1] if start_step_btn else selected_stage_id,
                 ),
             )
+            if s_idx == 6:
+                results["compile_duration_ms"] = (time.perf_counter() - _comp_t0) * 1000.0
             ok = _run_single_stage(s_idx, results, input_types, runtime_inputs)
             if not ok:
+                if s_idx < 6:
+                    results["compile_duration_ms"] = (time.perf_counter() - _comp_t0) * 1000.0
                 st.session_state["rf_selected_stage"] = PIPELINE_STAGE_ORDER[s_idx + 1]
                 break
         else:
+            if results.get("compile_duration_ms") is None:
+                results["compile_duration_ms"] = (time.perf_counter() - _comp_t0) * 1000.0
             if start_step_btn:
                 st.session_state["rf_selected_stage"] = PIPELINE_STAGE_ORDER[1]  # "lexer"
 
@@ -4920,61 +5496,213 @@ def _render_stage_inspector(spec: Dict[str, Any]) -> None:
 _render_stage_inspector(cur_spec)
 
 # -------------------------------------------------------------
-# Diagnostics Panel
+# Phase 9: Diagnostics Navigator & Dedicated Execution Console
 # -------------------------------------------------------------
+def _navigate_to_diagnostic_target(
+    target_filename: str,
+    target_line: Optional[int],
+    target_col: Optional[int],
+    stage_id: str,
+) -> None:
+    """Jump editor focus/highlight to a diagnostic location, switching `.rf` files safely."""
+    st.session_state["rf_selected_stage"] = stage_id if stage_id in PIPELINE_STAGE_BY_ID else "source"
+    cur_pid = st.session_state.get("rf_active_project_id")
+    cur_pfile = st.session_state.get("rf_active_project_file")
+    cur_dirty = bool(
+        cur_pid
+        and cur_pfile
+        and st.session_state.get("rf_source_code", "") != st.session_state.get("rf_saved_file_content", "")
+    )
+    if cur_pid and target_filename and cur_pfile and target_filename != cur_pfile:
+        mgr = _get_workspace_manager()
+        try:
+            proj_manifest = mgr.load_project(cur_pid, mark_opened=False)
+            if target_filename in proj_manifest.source_files:
+                if cur_dirty:
+                    st.session_state["rf_pending_nav"] = {
+                        "action": "switch_file",
+                        "target": target_filename,
+                        "label": target_filename,
+                        "target_line": target_line,
+                        "target_col": target_col,
+                    }
+                    st.session_state["rf_ide_notice"] = (
+                        "warning",
+                        f"Diagnostic is inside '{target_filename}'. Save or discard unsaved changes in Project Workspace to switch safely.",
+                    )
+                    return
+                _switch_workspace_file(mgr, cur_pid, target_filename)
+        except WorkspaceError:
+            pass
+
+    st.session_state["rf_editor_target_line"] = target_line
+    st.session_state["rf_editor_target_col"] = target_col
+    st.session_state["rf_editor_jump_nonce"] = st.session_state.get("rf_editor_jump_nonce", 0) + 1
+
+
 pipeline_results = st.session_state.get("pipeline_results")
 diagnostics = pipeline_results.get("diagnostics", []) if pipeline_results else []
+diag_targets = extract_diagnostic_targets(pipeline_results, active_filename=active_file_label)
 failed_stage = pipeline_results.get("failed_stage") if pipeline_results else None
 error_message = pipeline_results.get("error_message") if pipeline_results else None
 
-if failed_stage is not None or diagnostics:
-    total_errors = sum(1 for d in diagnostics if d.severity == DiagnosticSeverity.ERROR)
-    total_warnings = sum(1 for d in diagnostics if d.severity == DiagnosticSeverity.WARNING)
-    if not diagnostics and failed_stage is not None:
-        total_errors = 1
+diag_col, console_col = st.columns([1.0, 1.0])
 
-    st.markdown(
-        f"**⚠️ Compiler Diagnostics:** `{total_errors} Error(s)` • `{total_warnings} Warning(s)`"
-    )
+with diag_col:
+    if failed_stage is not None or diag_targets:
+        total_errors = sum(1 for t in diag_targets if t.severity == "ERROR")
+        total_warnings = sum(1 for t in diag_targets if t.severity == "WARNING")
+        if total_errors == 0 and failed_stage is not None:
+            total_errors = 1
 
-    for idx, diag in enumerate(diagnostics, start=1):
-        line_str = f"Line {diag.line}" if diag.line is not None else "Line ?"
-        col_str = f"Col {diag.column}" if diag.column is not None else "Col ?"
-        loc_str = f"{line_str}, {col_str}"
-        cat_name = diag.category.value if diag.category else "Compiler Diagnostic"
-        safe_msg = html.escape(str(diag.message))
-        safe_sug = html.escape(str(diag.suggestion)) if diag.suggestion else ""
+        st.markdown(
+            f"**⚠️ Compiler & Runtime Diagnostics:** `{total_errors} Error(s)` • `{total_warnings} Warning(s)`"
+        )
 
-        diag_card_html = f"""
-        <div class="rf-diag-card">
-            <div class="rf-diag-header">
-                <span class="rf-diag-code">[{html.escape(str(diag.code))}]</span>
-                <span class="rf-diag-loc">{html.escape(str(cat_name))} • {html.escape(loc_str)} • {html.escape(str(diag.severity.value))}</span>
+        for t in diag_targets:
+            safe_msg = html.escape(t.message)
+            safe_sug = html.escape(t.suggestion) if t.suggestion else ""
+            sev_badge = html.escape(t.severity)
+            diag_card_html = f"""
+            <div class="rf-diag-card">
+                <div class="rf-diag-header">
+                    <span class="rf-diag-code">[{html.escape(t.code)}]</span>
+                    <span class="rf-diag-loc">{html.escape(t.category)} • {sev_badge} • {html.escape(t.location_label)}</span>
+                </div>
+                <div class="rf-diag-msg">{safe_msg}</div>
+                {"<div class='rf-diag-suggestion'>💡 <b>Suggested Correction:</b> " + safe_sug + "</div>" if safe_sug else ""}
             </div>
-            <div class="rf-diag-msg">{safe_msg}</div>
-            {"<div class='rf-diag-suggestion'>💡 <b>Suggested Correction:</b> " + safe_sug + "</div>" if safe_sug else ""}
-        </div>
-        """
-        render_html(diag_card_html)
+            """
+            render_html(diag_card_html)
 
-        caret_text = DiagnosticFormatter.format(diag, source_code=active_source_text)
-        with st.expander(f"🔍 Source Context & Caret Highlight ([{diag.code}] #{idx})", expanded=True):
-            st.code(caret_text, language="text")
+            nav_c1, nav_c2 = st.columns([2.2, 3.8])
+            with nav_c1:
+                nav_lbl = (
+                    f"📍 Go to Line {t.line}"
+                    if t.has_location
+                    else f"📍 Inspect {t.stage_label}"
+                )
+                if st.button(
+                    nav_lbl,
+                    key=f"rf_diag_nav_{t.index}",
+                    type="secondary",
+                    width="stretch",
+                    help=f"Highlight {t.location_label} and focus {t.stage_label}.",
+                ):
+                    _navigate_to_diagnostic_target(t.filename, t.line, t.column, t.stage_id)
+                    st.rerun()
+            with nav_c2:
+                st.caption(f"Stage: `{t.stage_label}` • `{t.location_label}`")
 
-elif pipeline_results is not None and failed_stage is None and not step_in_progress_flag:
-    opt_warnings = pipeline_results.get("optimization_warnings", [])
-    warn_suffix = f" • {len(opt_warnings)} Optimization Notice(s)" if opt_warnings else ""
+            # Construct temporary Diagnostic-like view or locate matching raw Diagnostic for caret preview
+            raw_diags_all = (pipeline_results.get("diagnostics") or []) + (pipeline_results.get("optimization_warnings") or [])
+            if 0 <= t.index < len(raw_diags_all):
+                caret_text = DiagnosticFormatter.format(raw_diags_all[t.index], source_code=active_source_text)
+                with st.expander(f"🔍 Source Context & Caret ([{t.code}] #{t.index + 1})", expanded=(t.index == 0)):
+                    st.code(caret_text, language="text")
+
+    elif pipeline_results is not None and failed_stage is None and not step_in_progress_flag:
+        render_html(
+            """
+            <div class="rf-diag-clean-state">
+                <span style="font-size: 1.25rem;">🛡️</span>
+                <div>
+                    <span style="font-weight: 700; color: var(--color-success); font-size: 0.86rem;">Clean Compilation — Zero Diagnostics</span>
+                    <span style="color: var(--text-secondary); font-size: 0.77rem; margin-left: 0.5rem;">0 Errors • 0 Warnings • Verified tokens, AST, scopes, and types.</span>
+                </div>
+            </div>
+            """
+        )
+    else:
+        render_html(
+            """
+            <div class="rf-console-card">
+                <div class="rf-console-header">
+                    <span class="rf-console-title">⚠️ Problems &amp; Diagnostics Navigator</span>
+                    <span class="rf-console-chip">IDLE</span>
+                </div>
+                <div style="font-size: 0.78rem; color: var(--text-secondary);">Compile or run the active <code>.rf</code> program to inspect lexical, syntax, semantic, or runtime diagnostics with line navigation.</div>
+            </div>
+            """
+        )
+
+with console_col:
+    console_state = build_execution_console_state(
+        pipeline_results,
+        console_cleared=bool(st.session_state.get("rf_console_cleared", False)),
+    )
+    chip_cls_map = {
+        "ready": "",
+        "compiling": "status-compiling",
+        "compile_success": "status-compile-success",
+        "compile_failed": "status-compile-failed",
+        "exec_success": "status-exec-success",
+        "runtime_error": "status-runtime-error",
+    }
+    status_chip_cls = chip_cls_map.get(console_state.status_key, "")
+    comp_time_str = (
+        f"{console_state.compile_duration_ms:.1f} ms"
+        if console_state.compile_duration_ms is not None
+        else "—"
+    )
+    exec_time_str = (
+        f"{console_state.execution_duration_ms:.1f} ms"
+        if console_state.execution_duration_ms is not None
+        else "—"
+    )
     render_html(
         f"""
-        <div class="rf-diag-clean-state">
-            <span style="font-size: 1.25rem;">🛡️</span>
-            <div>
-                <span style="font-weight: 700; color: var(--color-success); font-size: 0.86rem;">Clean Compilation — Zero Diagnostics</span>
-                <span style="color: var(--text-secondary); font-size: 0.77rem; margin-left: 0.5rem;">0 Errors • 0 Warnings{html.escape(warn_suffix)} • Verified tokens, syntax tree, scopes, and types.</span>
+        <div class="rf-console-card">
+            <div class="rf-console-header">
+                <span class="rf-console-title">💻 IDE Execution Console</span>
+                <span class="rf-console-chip {status_chip_cls}">{html.escape(console_state.status_label)}</span>
             </div>
+            <div class="rf-console-metrics">
+                <span>Compile: <b>{"PASS" if console_state.compile_ok else ("FAIL" if console_state.compile_ok is False else "READY")}</b> ({comp_time_str})</span>
+                <span>•</span>
+                <span>VM Exec: <b>{"PASS" if console_state.exec_ok else ("ERR" if console_state.exec_ok is False else "NOT RUN")}</b> ({exec_time_str})</span>
+                <span>•</span>
+                <span>Steps: <b>{console_state.steps}</b></span>
+            </div>
+            <div style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 0.45rem;">{html.escape(console_state.summary_note)}</div>
         </div>
         """
     )
+
+    con_b1, con_b2 = st.columns([2.0, 4.0])
+    with con_b1:
+        if st.button(
+            "🧹 Clear Console Output",
+            key="rf_console_clear_btn",
+            type="secondary",
+            disabled=(pipeline_results is None or console_state.status_key == "ready"),
+            width="stretch",
+        ):
+            st.session_state["rf_console_cleared"] = True
+            st.rerun()
+    with con_b2:
+        if st.session_state.get("rf_console_cleared", False) and pipeline_results is not None:
+            if st.button("↩️ Restore Last Output", key="rf_console_restore_btn", type="secondary", width="stretch"):
+                st.session_state["rf_console_cleared"] = False
+                st.rerun()
+
+    if console_state.stdout_lines:
+        st.caption("📤 Standard Output (Evaluated Rule Variables)")
+        render_html(
+            '<div class="rf-console-stream">'
+            + "<br>".join(html.escape(line) for line in console_state.stdout_lines)
+            + "</div>"
+        )
+    if console_state.error_lines:
+        st.caption("🛑 Error Stream")
+        render_html(
+            '<div class="rf-console-stream is-error">'
+            + "<br>".join(html.escape(line) for line in console_state.error_lines)
+            + "</div>"
+        )
+    if console_state.trace_lines:
+        with st.expander(f"📜 VM Execution Trace ({len(console_state.trace_lines)} instruction(s))", expanded=False):
+            st.code("\n".join(console_state.trace_lines), language="text")
 
 # -------------------------------------------------------------
 # Compiler Pipeline Stage Output Tabs
@@ -6697,6 +7425,10 @@ with tabs[11]:
                     st.session_state["rf_saved_file_content"] = source_code
                     if p_action == "switch_file":
                         _switch_workspace_file(ws_manager, active_pid, p_target)
+                        if pending_nav.get("target_line"):
+                            st.session_state["rf_editor_target_line"] = pending_nav.get("target_line")
+                            st.session_state["rf_editor_target_col"] = pending_nav.get("target_col")
+                            st.session_state["rf_editor_jump_nonce"] = st.session_state.get("rf_editor_jump_nonce", 0) + 1
                         st.session_state["rf_ws_notice"] = ("success", f"Saved '{active_pfile}' and switched to '{p_target}'.")
                     elif p_action == "open_project":
                         _apply_workspace_project_load(ws_manager, p_target)
@@ -6712,6 +7444,10 @@ with tabs[11]:
                 try:
                     if p_action == "switch_file":
                         _switch_workspace_file(ws_manager, active_pid, p_target)
+                        if pending_nav.get("target_line"):
+                            st.session_state["rf_editor_target_line"] = pending_nav.get("target_line")
+                            st.session_state["rf_editor_target_col"] = pending_nav.get("target_col")
+                            st.session_state["rf_editor_jump_nonce"] = st.session_state.get("rf_editor_jump_nonce", 0) + 1
                         st.session_state["rf_ws_notice"] = ("info", f"Discarded edits and switched to '{p_target}'.")
                     elif p_action == "open_project":
                         _apply_workspace_project_load(ws_manager, p_target)

@@ -46,10 +46,11 @@ Rule-based business logic (eligibility checks, tier discounts, grading policies,
 - **RuleFlow to Python Conversion (`ruleflow/python_codegen/`)**:
   - Converts validated ASTs directly into standalone, dependency-free `.py` source files (gated strictly on Lexer + Parser + Semantic checks)
   - Dedicated **🐍 Python Conversion** Studio tab with syntax highlighting, side-by-side DSL comparison, UTF-8 copy buffer, and `.py` download
-- **Interactive Streamlit Studio (`app.py`)**:
+- **Interactive Streamlit Studio (`app.py`, `ruleflow/ide/`)**:
   - Live 9-node connected architecture diagram (+ Stage 06 Python Target Extension) with execution progress bar and Dual Themes (**Obsidian Black** / **Clean Arctic**)
-  - Zero-dependency RuleFlow DSL syntax highlighter with line numbers (Interactive, Split, and Syntax views)
-  - Interactive Token Inspector, AST Explorer, side-by-side Raw vs. Optimized TAC comparison, and VM instruction trace console
+  - Zero-dependency RuleFlow DSL syntax highlighter (`ruleflow/diagnostics/highlighter.py`) with line numbers, target-line focus, search match marks, explicit `Format Indent`, and unbalanced parenthesis indicator
+  - Find & Replace bar (`ruleflow/ide/find_replace.py`), progressive browser keyboard shortcuts (`Tab`/`Enter` auto-indent, `()`, `""`, `Ctrl+S`, `Ctrl+Enter`, `Ctrl+F`, `Ctrl+H`, native `Ctrl+Z/Y`), clickable diagnostic navigation (`📍 Go to Line ...`), and dedicated **Execution Console** (`Ready`, `Compiling`, `Compilation Successful`, `Compilation Failed`, `Execution Successful`, `Runtime Error`)
+  - Interactive Token Inspector, AST Explorer, side-by-side Raw vs. Optimized TAC comparison, Python Conversion Studio, Export Studio, Testing Lab, Benchmark Studio, and persistent server-side **Project Workspace** (`workspace/`)
 
 ---
 
@@ -192,6 +193,11 @@ RuleFlow-Compiler/
 │   │   ├── archive.py                  # Validated project ZIP import & export
 │   │   ├── models.py                   # ProjectManifest, InputConfiguration & WorkspaceIndex
 │   │   └── storage.py                  # Atomic server-side persistence in workspace/
+│   ├── ide/
+│   │   ├── __init__.py
+│   │   ├── editor_assist.py            # RuleFlow block indentation formatter & bracket checker
+│   │   ├── find_replace.py             # Active-file literal Find & Replace engine
+│   │   └── navigation.py               # Diagnostic navigation targets & Execution Console state
 │   ├── execution/
 │   │   ├── __init__.py
 │   │   ├── errors.py                   # ExecutionError
@@ -224,8 +230,21 @@ RuleFlow-Compiler/
     ├── test_structure.py
     ├── test_testing_lab.py
     ├── test_ui.py
-    └── test_workspace.py
+    ├── test_workspace.py
+    └── test_ide_experience.py
 ```
+
+---
+
+## 🧠 Using the Compiler IDE (`app.py`)
+
+- **Editor Component & Dependencies**: Built on Streamlit's native `st.text_area` (`key="rf_source_code"`) paired with the zero-dependency `ruleflow/diagnostics/highlighter.py` line-numbered HTML renderer and `ruleflow/ide/` modules (requiring no new packages beyond `requirements.txt`).
+- **Syntax Highlighting Modes**: Switch seamlessly between **Interactive Editor**, **Split View** (live editor alongside line-numbered syntax preview), and **Syntax View**. Highlights actual RuleFlow Lexer tokens: keywords (`RULE`, `IF`, `THEN`, `ELSE IF`, `ELSE`, `WHILE`, `DO`, `FUNCTION`, `RETURNS`, `RETURN`, `AND`, `OR`, `NOT`, `END`), types, built-ins (`ABS`, `MIN`, `MAX`, `ROUND`, `LENGTH`), booleans, numbers, strings, operators, and comments (`//` and `#`).
+- **Editing Assistance & Keyboard Shortcuts**:
+  - **Toolbar**: `💾 Save Active File` (persists to `workspace/` in active projects), `📐 Format Indent` (explicit on-demand RuleFlow block indentation), and live `()` bracket balance status in the editor header bar.
+  - **Progressive Browser Shortcuts** (via same-origin `st.iframe` script when running in a live browser): `Tab` (4-space indent), `Enter` (auto-indent after `RULE:`, `FUNCTION:`, `IF ... THEN`, `ELSE IF ... THEN`, `ELSE`, `WHILE ... DO` and dedent after `END`), auto-closing `(` / `"`, `Ctrl+S` (Save Active File), `Ctrl+Enter` (Run Compiler Pipeline), `Ctrl+F` (focus Find), `Ctrl+H` (focus Replace), and native browser `Ctrl+Z` / `Ctrl+Y` undo/redo. *Note: browser shortcut behavior can vary inside sandboxed frames or strict OS keybindings, and `Ctrl+S` is enabled only when a workspace project is active.*
+- **Find & Replace**: Expand **🔍 Find & Replace in Active File** to search literal matches with `Case Sensitive` and `Whole Word` toggles, navigate `◀ Prev Match` / `▶ Next Match`, inspect highlighted matches, and run `Replace Current` or `Replace All` safely on the active `.rf` buffer.
+- **Diagnostic Navigation & Execution Console**: Click **`📍 Go to Line ...`** on any lexical, syntax, semantic, or runtime diagnostic to focus its compiler stage, highlight the target line in the syntax viewer (or safely trigger the unsaved-changes guard if the diagnostic belongs to another `.rf` file in the active project), and inspect **IDE Execution Console** (`Ready`, `Compiling`, `Compilation Successful`, `Compilation Failed`, `Execution Successful`, `Runtime Error`) with measured timings, separate standard/error streams, VM trace, and `🧹 Clear Console Output`.
 
 ---
 
