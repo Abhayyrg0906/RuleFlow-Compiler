@@ -101,3 +101,26 @@ class DiagnosticFormatter:
             return ""
         formatted_list = [cls.format(d, source_code=source_code) for d in diagnostics]
         return "\n\n" + ("-" * 60) + "\n\n".join([""] + formatted_list) + "\n"
+
+
+def format_tokens_for_display(tokens: List) -> List[dict]:
+    """Format token objects or dictionaries for PyArrow-compatible DataFrame display.
+
+    Explicitly converts only the heterogeneous 'value' column (which may contain
+    mixed str, int, and float objects in Token.to_dict()) into strings to prevent
+    PyArrow ArrowTypeError during DataFrame serialization, while preserving integer
+    types for 'line' and 'column' and string type for 'type'.
+    """
+    formatted: List[dict] = []
+    for t in tokens:
+        if hasattr(t, "to_dict"):
+            d = t.to_dict()
+            d["value"] = str(t.value)
+        elif isinstance(t, dict):
+            d = dict(t)
+            d["value"] = str(d.get("value", ""))
+        else:
+            d = {"value": str(t)}
+        formatted.append(d)
+    return formatted
+
