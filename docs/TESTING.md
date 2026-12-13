@@ -6,7 +6,7 @@
 
 ## 1. Test Suite Organization (`tests/`)
 
-The suite is organized across 17 test modules covering every compiler phase, differential Python conversion, export studio archives, testing lab, benchmark studio, workspace persistence, IDE editing features, and UI workflows:
+The suite is organized across 25 test modules covering every compiler phase, differential Python conversion, export studio archives, testing lab, benchmark studio, workspace persistence, IDE editing features, static analysis, and UI workflows:
 
 | Test File | Coverage Area |
 |---|---|
@@ -27,6 +27,14 @@ The suite is organized across 17 test modules covering every compiler phase, dif
 | [tests/test_ui.py](../tests/test_ui.py) | End-to-end Streamlit UI integration via `AppTest`: initial state, compilation, step-by-step execution, Token Inspector, AST Explorer, Python Conversion Studio (`Convert`, `Copy`, `Download`, side-by-side, stale clearing, diagnostics), and Dual Themes |
 | [tests/test_workspace.py](../tests/test_workspace.py) | Server-side workspace persistence (`WorkspaceManager` CRUD, atomic writes, multi-file `.rf` management, malformed manifest isolation, project-scoped Testing Lab & input profiles, ZIP import/export security validation, and `AppTest` unsaved-change workflow across restarts) |
 | [tests/test_ide_experience.py](../tests/test_ide_experience.py) | Phase 9 IDE engine & UI workflow tests (`find_matches`, single/all replace, empty/no-match queries, RuleFlow block indentation, bracket checks, `#`/`//` & search/target-line syntax highlighting, clickable diagnostic navigation, Execution Console states + clear output, and Dark/Light theme compatibility) |
+| [tests/test_static_analysis.py](../tests/test_static_analysis.py) | End-to-end `StaticAnalyzerEngine` orchestration, non-mutating optimization suggestions, Export Studio fingerprint gating, and Static Analysis Studio `AppTest` UI workflows across themes |
+| [tests/test_variable_analysis.py](../tests/test_variable_analysis.py) | Variable/parameter usage analysis (`UNUSED_VARIABLE`, `UNUSED_PARAMETER`, overwrite-before-read, scope shadowing, external input handling) |
+| [tests/test_function_analysis.py](../tests/test_function_analysis.py) | Function call graph analysis, nested/multi-hop calls, built-in exclusion, `UNUSED_FUNCTION`, and static recursion/cycle detection |
+| [tests/test_unreachable_analysis.py](../tests/test_unreachable_analysis.py) | Unreachable statements after `RETURN` / terminating `IF-ELSE`, `WHILE` zero-trip conservatism, and constant-boolean `DEAD_CODE` checks |
+| [tests/test_control_flow.py](../tests/test_control_flow.py) | Intra-procedural AST Control Flow Graph (`CFGBlock`, `CFGEdge`, loops, decision points, return paths, nesting depth) |
+| [tests/test_complexity.py](../tests/test_complexity.py) | Cyclomatic complexity (`IF`, `ELSE IF`, `WHILE`, optional boolean operators) and configurable `ComplexityThresholds` |
+| [tests/test_static_analysis_reports.py](../tests/test_static_analysis_reports.py) | Static analysis severity/category metadata, JSON serialization, Markdown report output, empty findings, and invalid-source blocking |
+| [tests/test_phase10_audit.py](../tests/test_phase10_audit.py) | Comprehensive Phase 10 verification audit covering unused variables, all 5 built-ins, report suggestions, Export ZIP fingerprint gating, UI filters, Go to Line, thresholds, and Dual Themes |
 
 ---
 
@@ -56,6 +64,7 @@ The suite is organized across 17 test modules covering every compiler phase, dif
 .\venv\Scripts\pytest.exe tests/test_ui.py -v
 .\venv\Scripts\pytest.exe tests/test_workspace.py -v
 .\venv\Scripts\pytest.exe tests/test_ide_experience.py -v
+.\venv\Scripts\pytest.exe tests/test_static_analysis.py tests/test_variable_analysis.py tests/test_function_analysis.py tests/test_unreachable_analysis.py tests/test_control_flow.py tests/test_complexity.py tests/test_static_analysis_reports.py -v
 ```
 
 ---

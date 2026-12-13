@@ -50,7 +50,7 @@ Rule-based business logic (eligibility checks, tier discounts, grading policies,
   - Live 9-node connected architecture diagram (+ Stage 06 Python Target Extension) with execution progress bar and Dual Themes (**Obsidian Black** / **Clean Arctic**)
   - Zero-dependency RuleFlow DSL syntax highlighter (`ruleflow/diagnostics/highlighter.py`) with line numbers, target-line focus, search match marks, explicit `Format Indent`, and unbalanced parenthesis indicator
   - Find & Replace bar (`ruleflow/ide/find_replace.py`), progressive browser keyboard shortcuts (`Tab`/`Enter` auto-indent, `()`, `""`, `Ctrl+S`, `Ctrl+Enter`, `Ctrl+F`, `Ctrl+H`, native `Ctrl+Z/Y`), clickable diagnostic navigation (`📍 Go to Line ...`), and dedicated **Execution Console** (`Ready`, `Compiling`, `Compilation Successful`, `Compilation Failed`, `Execution Successful`, `Runtime Error`)
-  - Interactive Token Inspector, AST Explorer, side-by-side Raw vs. Optimized TAC comparison, Python Conversion Studio, Export Studio, Testing Lab, Benchmark Studio, and persistent server-side **Project Workspace** (`workspace/`)
+  - Interactive Token Inspector, AST Explorer, side-by-side Raw vs. Optimized TAC comparison, Python Conversion Studio, Export Studio, Testing Lab, Benchmark Studio, persistent server-side **Project Workspace** (`workspace/`), and **Static Analysis Studio** (`ruleflow/static_analysis/` — see [docs/STATIC_ANALYSIS.md](docs/STATIC_ANALYSIS.md))
 
 ---
 
@@ -123,6 +123,7 @@ RuleFlow-Compiler/
 │   ├── COMPILER_MODULES.md             # Detailed guide to the 4 compiler modules
 │   ├── INSTALLATION.md                 # Windows setup & execution guide
 │   ├── LANGUAGE_SPECIFICATION.md       # RuleFlow DSL grammar, types, operators
+│   ├── STATIC_ANALYSIS.md              # Static Analysis Studio rules, metrics & limits
 │   └── TESTING.md                      # Test suite guide & verification steps
 │
 ├── examples/                           # Sample RuleFlow (.rf) programs
@@ -198,6 +199,17 @@ RuleFlow-Compiler/
 │   │   ├── editor_assist.py            # RuleFlow block indentation formatter & bracket checker
 │   │   ├── find_replace.py             # Active-file literal Find & Replace engine
 │   │   └── navigation.py               # Diagnostic navigation targets & Execution Console state
+│   ├── static_analysis/
+│   │   ├── __init__.py
+│   │   ├── analyzer.py                 # Non-executing StaticAnalyzerEngine orchestrator
+│   │   ├── complexity.py               # Cyclomatic complexity & project-defined thresholds
+│   │   ├── control_flow.py             # Reusable AST Control Flow Graph (CFG) builder
+│   │   ├── function_analysis.py        # Call graph, unused function & recursion analysis
+│   │   ├── models.py                   # StaticFinding, CFG & ComplexityMetric models
+│   │   ├── report.py                   # UTF-8 JSON & Markdown static analysis reports
+│   │   ├── suggestions.py              # Non-mutating refactoring & optimization suggestions
+│   │   ├── unreachable_analysis.py     # Return termination & constant-boolean dead code checks
+│   │   └── variable_analysis.py        # Scoped read/write, parameter & overwrite checks
 │   ├── execution/
 │   │   ├── __init__.py
 │   │   ├── errors.py                   # ExecutionError
@@ -231,7 +243,15 @@ RuleFlow-Compiler/
     ├── test_testing_lab.py
     ├── test_ui.py
     ├── test_workspace.py
-    └── test_ide_experience.py
+    ├── test_ide_experience.py
+    ├── test_static_analysis.py
+    ├── test_variable_analysis.py
+    ├── test_function_analysis.py
+    ├── test_unreachable_analysis.py
+    ├── test_control_flow.py
+    ├── test_complexity.py
+    ├── test_static_analysis_reports.py
+    └── test_phase10_audit.py
 ```
 
 ---

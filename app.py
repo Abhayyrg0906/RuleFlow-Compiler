@@ -47,6 +47,14 @@ from ruleflow.ide import (
     replace_all_matches,
     replace_single_match,
 )
+from ruleflow.static_analysis import (
+    ComplexityThresholds,
+    FindingCategory,
+    FindingSeverity,
+    StaticAnalyzerEngine,
+    format_static_analysis_json,
+    format_static_analysis_markdown,
+)
 from ruleflow.workspace import (
     ArchiveSecurityError,
     MalformedWorkspaceError,
@@ -3198,13 +3206,14 @@ def _get_workspace_manager() -> WorkspaceManager:
 
 
 def _invalidate_transient_results() -> None:
-    """Clear compilation, conversion, test-run, benchmark, and console outputs across switches."""
+    """Clear compilation, conversion, test-run, benchmark, static analysis, and console outputs across switches."""
     st.session_state["pipeline_results"] = None
     st.session_state["rf_py_conv_result"] = None
     st.session_state["rf_py_copy_confirmed"] = False
     st.session_state["rf_py_download_prepared"] = None
     st.session_state["rf_test_suite_result"] = None
     st.session_state["rf_benchmark_result"] = None
+    st.session_state["rf_static_analysis_result"] = None
     st.session_state["rf_test_confirm_delete_id"] = None
     st.session_state["rf_editor_target_line"] = None
     st.session_state["rf_editor_target_col"] = None
@@ -3304,6 +3313,8 @@ if "rf_test_confirm_delete_id" not in st.session_state:
     st.session_state["rf_test_confirm_delete_id"] = None
 if "rf_benchmark_result" not in st.session_state:
     st.session_state["rf_benchmark_result"] = None
+if "rf_static_analysis_result" not in st.session_state:
+    st.session_state["rf_static_analysis_result"] = None
 if "rf_selected_stage" not in st.session_state:
     st.session_state["rf_selected_stage"] = "source"
 if st.session_state["rf_selected_stage"] not in PIPELINE_STAGE_BY_ID:
@@ -4484,6 +4495,7 @@ _any_compile_or_convert_action = bool(
     or st.session_state.get("rf_run_all_tests_btn")
     or st.session_state.get("rf_run_sel_test_btn")
     or st.session_state.get("rf_bench_run_btn")
+    or st.session_state.get("rf_sa_run_btn")
 )
 _py_conv_existing = st.session_state.get("rf_py_conv_result")
 _py_conv_stale = bool(
@@ -4507,9 +4519,14 @@ _bench_res_stale = bool(
     _bench_res_existing is not None
     and getattr(_bench_res_existing, "source_fingerprint", None) != _current_source_fp
 )
+_sa_res_existing = st.session_state.get("rf_static_analysis_result")
+_sa_res_stale = bool(
+    _sa_res_existing is not None
+    and getattr(_sa_res_existing, "source_fingerprint", None) != _current_source_fp
+)
 
 if (not _any_compile_or_convert_action) and (
-    _pipeline_stale or _py_conv_stale or _test_res_stale or _bench_res_stale
+    _pipeline_stale or _py_conv_stale or _test_res_stale or _bench_res_stale or _sa_res_stale
 ):
     if _pipeline_stale:
         st.session_state["pipeline_results"] = None
@@ -4524,6 +4541,8 @@ if (not _any_compile_or_convert_action) and (
         st.session_state["rf_test_suite_result"] = None
     if _bench_res_stale:
         st.session_state["rf_benchmark_result"] = None
+    if _sa_res_stale:
+        st.session_state["rf_static_analysis_result"] = None
     st.rerun()
 
 # -------------------------------------------------------------
@@ -5741,6 +5760,7 @@ tab_labels = [
     "🧪 Testing Lab",
     "⏱️ Benchmark Studio",
     "🗂️ Project Workspace",
+    "🔬 Static Analysis",
 ]
 
 tabs = st.tabs(tab_labels)
@@ -6454,6 +6474,7 @@ with tabs[8]:
         py_conv_result=st.session_state.get("rf_py_conv_result"),
         test_suite_result=st.session_state.get("rf_test_suite_result"),
         benchmark_result=st.session_state.get("rf_benchmark_result"),
+        static_analysis_result=st.session_state.get("rf_static_analysis_result"),
     )
 
     available_slots = [
@@ -7968,3 +7989,455 @@ with tabs[11]:
                     st.rerun()
                 except (ArchiveSecurityError, MalformedWorkspaceError, WorkspaceError) as exc:
                     st.error(f"Project archive import rejected: {exc}")
+
+
+
+# Tab 13: Compiler Intelligence & Static Analysis Studio
+with tabs[12]:
+    sa_result = st.session_state.get("rf_static_analysis_result")
+    if sa_result is not None and getattr(sa_result, "source_fingerprint", None) != _current_source_fp:
+        sa_result = None
+        st.session_state["rf_static_analysis_result"] = None
+
+    sa_badge_txt = (
+        f"PASSED • {len(sa_result.findings)} FINDING(S)"
+        if (sa_result is not None and sa_result.status == "passed")
+        else ("BLOCKED" if (sa_result is not None and sa_result.status == "blocked") else "READY")
+    )
+    sa_pill_cls = (
+        "rf-pill-passed"
+        if (sa_result is not None and sa_result.status == "passed")
+        else ("rf-pill-failed" if sa_result is not None else "rf-pill-pending")
+    )
+
+    render_html(
+        f"""
+        <div class="rf-stage-header">
+            <div class="rf-stage-title-wrap">
+                <span class="rf-stage-chip">STATIC ANALYSIS STUDIO</span>
+                <div>
+                    <h3 class="rf-stage-heading">🔬 Compiler Intelligence &amp; Static Analysis Studio</h3>
+                    <p class="rf-stage-desc">Non-executing AST inspection for unused symbols, unreachable/dead code, call relationships, control-flow graphs, cyclomatic complexity, and optimization advice.</p>
+                </div>
+            </div>
+            <div>
+                <span class="rf-arch-node-pill {sa_pill_cls}">{html.escape(sa_badge_txt)}</span>
+            </div>
+        </div>
+        """
+    )
+
+    sa_c1, sa_c2, sa_c3, sa_c4 = st.columns([2.4, 2.0, 2.6, 3.0])
+    with sa_c1:
+        run_sa_btn = st.button(
+            "🔬 Run Static Analysis",
+            key="rf_sa_run_btn",
+            type="primary",
+            width="stretch",
+            help="Analyze the current editor source (without executing the program).",
+        )
+    with sa_c2:
+        clear_sa_btn = st.button(
+            "🧹 Clear Analysis",
+            key="rf_sa_clear_btn",
+            type="secondary",
+            disabled=(sa_result is None),
+            width="stretch",
+        )
+    with sa_c3:
+        sa_strict_sem = st.checkbox(
+            "Validate Semantics First",
+            value=True,
+            key="rf_sa_strict_semantics",
+            help="When enabled, static analysis reports semantic errors as blockers before AST inspection.",
+        )
+    with sa_c4:
+        st.caption(
+            f"Target File: `{active_editor_tab_label}` • Mode: Non-executing AST inspection"
+        )
+
+    sa_t1, sa_t2, sa_t3, sa_t4 = st.columns([1.8, 1.8, 1.8, 2.6])
+    with sa_t1:
+        sa_low_max = int(
+            st.number_input(
+                "Low Complexity Max",
+                min_value=1,
+                max_value=50,
+                value=5,
+                step=1,
+                key="rf_sa_low_max",
+                help="Project-defined threshold: score <= value is Low complexity.",
+            )
+        )
+    with sa_t2:
+        sa_mod_max = int(
+            st.number_input(
+                "Moderate Complexity Max",
+                min_value=max(2, sa_low_max + 1),
+                max_value=100,
+                value=max(10, sa_low_max + 5),
+                step=1,
+                key="rf_sa_mod_max",
+                help="Project-defined threshold: score <= value is Moderate complexity.",
+            )
+        )
+    with sa_t3:
+        sa_high_max = int(
+            st.number_input(
+                "High Complexity Max",
+                min_value=max(3, sa_mod_max + 1),
+                max_value=200,
+                value=max(20, sa_mod_max + 10),
+                step=1,
+                key="rf_sa_high_max",
+                help="Project-defined threshold: score <= value is High complexity; higher is Very High.",
+            )
+        )
+    with sa_t4:
+        st.markdown("<div style='height: 1.55rem;'></div>", unsafe_allow_html=True)
+        sa_bool_ops = st.checkbox(
+            "Count AND/OR in Complexity",
+            value=False,
+            key="rf_sa_bool_ops",
+            help="Optionally include short-circuit boolean AND/OR operators alongside IF, ELSE IF, and WHILE.",
+        )
+
+    if clear_sa_btn:
+        st.session_state["rf_static_analysis_result"] = None
+        st.rerun()
+
+    if run_sa_btn:
+        sa_engine = StaticAnalyzerEngine(
+            thresholds=ComplexityThresholds(
+                low_max=sa_low_max,
+                moderate_max=sa_mod_max,
+                high_max=sa_high_max,
+            ),
+            include_boolean_operators_in_complexity=bool(sa_bool_ops),
+        )
+        with st.spinner("Running RuleFlow AST static analysis..."):
+            sa_computed = sa_engine.analyze_source(
+                source_code=source_code,
+                input_types=input_types,
+                source_filename=active_file_label,
+                strict_semantics=bool(sa_strict_sem),
+            )
+        st.session_state["rf_static_analysis_result"] = sa_computed
+        st.rerun()
+
+    if sa_result is None:
+        render_empty_stage(
+            "🔬",
+            "Static Analysis Not Run Yet",
+            "Click <b>🔬 Run Static Analysis</b> above to inspect unused variables/parameters, unreachable code, call graphs, CFGs, cyclomatic complexity, and non-mutating optimization advice for <code>"
+            + html.escape(active_file_label)
+            + "</code>.",
+        )
+    elif sa_result.status == "blocked":
+        st.warning(
+            f"Static analysis halted at **{sa_result.compile_error_stage or 'Compilation Gate'}**: "
+            f"{sa_result.compile_error_message or 'Source contains errors.'}"
+        )
+        if sa_result.compile_diagnostics:
+            with st.expander(f"🔍 Compiler Blocker Details ({len(sa_result.compile_diagnostics)})", expanded=True):
+                for cd in sa_result.compile_diagnostics:
+                    ln = cd.get("line")
+                    col = cd.get("column")
+                    loc = f"Line {ln}, Col {col}" if ln and col else (f"Line {ln}" if ln else "No location")
+                    st.error(f"[{cd.get('code', 'ERR')}] ({loc}) {cd.get('message', '')}")
+    else:
+        # A. Analysis Overview
+        st.markdown("#### 📊 A. Analysis Overview")
+        ov1, ov2, ov3, ov4, ov5, ov6 = st.columns(6)
+        with ov1:
+            st.metric("Total Findings", len(sa_result.findings))
+        with ov2:
+            st.metric("Errors", sa_result.error_count)
+        with ov3:
+            st.metric("Warnings", sa_result.warning_count)
+        with ov4:
+            st.metric("Info Notices", sa_result.info_count)
+        with ov5:
+            st.metric("Rules / Functions", sa_result.analyzed_units_count)
+        with ov6:
+            st.metric("Max Complexity", sa_result.max_complexity)
+
+        # B. Findings Explorer
+        st.markdown("#### 🔎 B. Findings Explorer")
+        all_sa_findings = list(sa_result.findings)
+        if all_sa_findings:
+            sev_opts = sorted({f.severity.value for f in all_sa_findings})
+            cat_opts = sorted({f.category.value for f in all_sa_findings})
+            unit_opts = sorted({f.unit_name for f in all_sa_findings})
+
+            def _reset_sa_filters_cb(s_opts: List[str], c_opts: List[str], u_opts: List[str]) -> None:
+                st.session_state["rf_sa_filter_sev"] = list(s_opts)
+                st.session_state["rf_sa_filter_cat"] = list(c_opts)
+                st.session_state["rf_sa_filter_unit"] = list(u_opts)
+
+            # Sync filter defaults safely whenever analyzed source/options change
+            _sa_sync_token = f"{sa_result.source_fingerprint}:{len(all_sa_findings)}"
+            if st.session_state.get("_rf_sa_filter_token") != _sa_sync_token:
+                st.session_state["_rf_sa_filter_token"] = _sa_sync_token
+                _reset_sa_filters_cb(sev_opts, cat_opts, unit_opts)
+            else:
+                st.session_state["rf_sa_filter_sev"] = [
+                    v for v in st.session_state.get("rf_sa_filter_sev", sev_opts) if v in sev_opts
+                ]
+                st.session_state["rf_sa_filter_cat"] = [
+                    v for v in st.session_state.get("rf_sa_filter_cat", cat_opts) if v in cat_opts
+                ]
+                st.session_state["rf_sa_filter_unit"] = [
+                    v for v in st.session_state.get("rf_sa_filter_unit", unit_opts) if v in unit_opts
+                ]
+
+            fc1, fc2, fc3, fc4 = st.columns([2.6, 3.0, 2.8, 1.6])
+            with fc1:
+                sel_sevs = st.multiselect(
+                    "Filter Severity",
+                    options=sev_opts,
+                    key="rf_sa_filter_sev",
+                )
+            with fc2:
+                sel_cats = st.multiselect(
+                    "Filter Category",
+                    options=cat_opts,
+                    key="rf_sa_filter_cat",
+                )
+            with fc3:
+                sel_units = st.multiselect(
+                    "Filter Rule / Function",
+                    options=unit_opts,
+                    key="rf_sa_filter_unit",
+                )
+            with fc4:
+                st.markdown("<div style='height: 1.7rem;'></div>", unsafe_allow_html=True)
+                st.button(
+                    "🧹 Clear Filters",
+                    key="rf_sa_clear_filters_btn",
+                    type="secondary",
+                    width="stretch",
+                    on_click=_reset_sa_filters_cb,
+                    args=(sev_opts, cat_opts, unit_opts),
+                )
+
+            filtered_findings = [
+                f
+                for f in all_sa_findings
+                if f.severity.value in sel_sevs
+                and f.category.value in sel_cats
+                and f.unit_name in sel_units
+            ]
+
+            st.caption(f"Showing **{len(filtered_findings)}** of **{len(all_sa_findings)}** static analysis finding(s).")
+            if filtered_findings:
+                f_rows = [
+                    {
+                        "ID": f.finding_id,
+                        "Severity": f.severity.value,
+                        "Category": f.category.value,
+                        "Unit": f.unit_name,
+                        "Line": str(f.line) if f.line is not None else "—",
+                        "Col": str(f.column) if f.column is not None else "—",
+                        "Title": f.title,
+                        "Description": f.description,
+                    }
+                    for f in filtered_findings
+                ]
+                st.dataframe(f_rows, width="stretch", hide_index=True)
+
+                navigable_findings = [f for f in filtered_findings if f.line is not None]
+                if navigable_findings:
+                    nav_map = {
+                        f"{f.finding_id}: {f.title} (Line {f.line})": f
+                        for f in navigable_findings
+                    }
+                    nv1, nv2 = st.columns([3.5, 1.5])
+                    with nv1:
+                        chosen_f_lbl = st.selectbox(
+                            "Select Finding to Highlight in Editor",
+                            options=list(nav_map.keys()),
+                            key="rf_sa_jump_select",
+                        )
+                    with nv2:
+                        st.markdown("<div style='height: 1.7rem;'></div>", unsafe_allow_html=True)
+                        if st.button(
+                            "📍 Go to Line",
+                            key="rf_sa_jump_btn",
+                            type="secondary",
+                            width="stretch",
+                        ):
+                            chosen_f = nav_map[chosen_f_lbl]
+                            _navigate_to_diagnostic_target(
+                                sa_result.source_filename,
+                                chosen_f.line,
+                                chosen_f.column,
+                                "source",
+                            )
+                            st.rerun()
+            else:
+                st.info("No findings match the selected severity/category/unit filters.")
+        else:
+            st.success("Clean Static Analysis — zero unused variables, unreachable code, unused functions, or elevated complexity warnings detected.")
+
+        # C. Complexity Analysis
+        st.markdown("#### 📈 C. Cyclomatic Complexity Analysis")
+        st.caption(
+            f"Metric: Base `1` + `IF` + `ELSE IF` + `WHILE`"
+            + (" + `AND`/`OR`" if sa_bool_ops else "")
+            + f" • Project-Defined Thresholds: Low <= {sa_result.thresholds.low_max}, Moderate <= {sa_result.thresholds.moderate_max}, High <= {sa_result.thresholds.high_max}"
+        )
+        if sa_result.complexity_metrics:
+            comp_rows = [
+                {
+                    "Unit": m.unit_name,
+                    "Kind": m.unit_kind,
+                    "Complexity": m.complexity,
+                    "Classification": m.classification,
+                    "Decisions": m.decision_points,
+                    "IF": m.if_count,
+                    "ELSE IF": m.elif_count,
+                    "WHILE": m.while_count,
+                    "AND/OR": m.boolean_operator_count,
+                    "Max Nesting": m.max_nesting_depth,
+                }
+                for m in sa_result.complexity_metrics
+            ]
+            c_left, c_right = st.columns([1.15, 0.85])
+            with c_left:
+                st.dataframe(comp_rows, width="stretch", hide_index=True)
+            with c_right:
+                chart_rows = [
+                    {"Unit": m.unit_name, "Complexity": m.complexity}
+                    for m in sa_result.complexity_metrics
+                ]
+                st.bar_chart(chart_rows, x="Unit", y="Complexity", sort=False, width="stretch", height=230)
+        else:
+            st.info("No rules or functions found to compute complexity metrics.")
+
+        # D. Function Call & Control-Flow Analysis
+        st.markdown("#### 🔗 D. Function Call & Control-Flow Analysis")
+        d_left, d_right = st.columns(2)
+        with d_left:
+            st.caption("User-Defined Function Usage")
+            if sa_result.functions:
+                fn_rows = [
+                    {
+                        "Function": fn.name,
+                        "Line": str(fn.line),
+                        "Calls": fn.call_count,
+                        "Status": "Unused" if fn.is_unused else "Called",
+                        "Recursive": "Yes" if fn.is_recursive else "No",
+                        "Callers": ", ".join(fn.callers) if fn.callers else "None",
+                    }
+                    for fn in sa_result.functions
+                ]
+                st.dataframe(fn_rows, width="stretch", hide_index=True)
+            else:
+                st.info("No user-defined functions declared in this program.")
+
+            if sa_result.call_edges:
+                st.caption("Function Call Graph Edges (User & Built-in)")
+                edge_rows = [
+                    {
+                        "Caller": f"{e.caller_kind}:{e.caller_name}",
+                        "Callee": e.callee_name,
+                        "Kind": "Built-in" if e.is_builtin else "User Function",
+                        "Line": str(e.line),
+                    }
+                    for e in sa_result.call_edges
+                ]
+                st.dataframe(edge_rows, width="stretch", hide_index=True)
+
+        with d_right:
+            st.caption("Control-Flow Graph (CFG) Explorer")
+            if sa_result.cfgs:
+                cfg_map = {f"{c.unit_kind}: {c.unit_name}": c for c in sa_result.cfgs}
+                chosen_cfg_lbl = st.selectbox(
+                    "Inspect Unit CFG",
+                    options=list(cfg_map.keys()),
+                    key="rf_sa_cfg_unit_select",
+                )
+                chosen_cfg = cfg_map[chosen_cfg_lbl]
+                st.caption(
+                    f"Decisions: **{chosen_cfg.decision_points}** • Loops: **{chosen_cfg.loop_count}** • "
+                    f"Return Paths: **{chosen_cfg.return_paths}** • Max Nesting: **{chosen_cfg.max_nesting_depth}**"
+                )
+                cfg_edge_rows = [
+                    {
+                        "From": e.source_id,
+                        "Edge": e.label,
+                        "To": e.target_id,
+                    }
+                    for e in chosen_cfg.edges
+                ]
+                st.dataframe(cfg_edge_rows, width="stretch", hide_index=True)
+                with st.expander(f"🧱 CFG Basic Blocks ({len(chosen_cfg.blocks)})", expanded=False):
+                    block_rows = [
+                        {
+                            "Block": b.block_id,
+                            "Kind": b.kind,
+                            "Label": b.label,
+                            "Line": str(b.line_start) if b.line_start is not None else "—",
+                            "Stmts": b.statement_count,
+                        }
+                        for b in chosen_cfg.blocks
+                    ]
+                    st.dataframe(block_rows, width="stretch", hide_index=True)
+            else:
+                st.info("No control-flow units available.")
+
+        # E. Optimization Suggestions
+        st.markdown("#### 💡 E. Non-Mutating Optimization & Refactoring Suggestions")
+        opt_suggestions = [
+            f for f in all_sa_findings if f.category == FindingCategory.OPTIMIZATION_SUGGESTION
+        ]
+        if opt_suggestions:
+            for sug in opt_suggestions:
+                loc_str = f"Line {sug.line}, Col {sug.column}" if (sug.line and sug.column) else (f"Line {sug.line}" if sug.line else "General")
+                render_html(
+                    f"""
+                    <div class="rf-diag-card" style="border-left-color: var(--accent-secondary); border-color: var(--border-color);">
+                        <div class="rf-diag-header">
+                            <span class="rf-diag-code" style="color: var(--accent-secondary); border-color: var(--accent-secondary); background: var(--accent-secondary-soft);">[{html.escape(sug.finding_id)}]</span>
+                            <span class="rf-diag-loc">{html.escape(sug.unit_name)} • {html.escape(loc_str)}</span>
+                        </div>
+                        <div class="rf-diag-msg">{html.escape(sug.title)}</div>
+                        <div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 0.25rem;">{html.escape(sug.description)}</div>
+                        {"<div class='rf-diag-suggestion'>💡 <b>Consider:</b> " + html.escape(sug.suggestion) + "</div>" if sug.suggestion else ""}
+                    </div>
+                    """
+                )
+        else:
+            st.info("No optimization or control-flow refactoring suggestions were triggered for this file.")
+
+        # F. Detailed Reports (JSON & Markdown Downloads)
+        st.markdown("#### 📥 F. Detailed Static Analysis Reports")
+        sa_json_text = format_static_analysis_json(sa_result)
+        sa_md_text = format_static_analysis_markdown(sa_result)
+        sa_stem = sanitize_export_stem(sa_result.source_filename)
+
+        dl1, dl2 = st.columns(2)
+        with dl1:
+            st.download_button(
+                label="⬇️ Download JSON Report (.json)",
+                data=sa_json_text.encode("utf-8"),
+                file_name=f"{sa_stem}_static_analysis.json",
+                mime="application/json",
+                key="rf_sa_dl_json_btn",
+                type="secondary",
+                width="stretch",
+            )
+        with dl2:
+            st.download_button(
+                label="⬇️ Download Markdown Report (.md)",
+                data=sa_md_text.encode("utf-8"),
+                file_name=f"{sa_stem}_static_analysis.md",
+                mime="text/markdown",
+                key="rf_sa_dl_md_btn",
+                type="secondary",
+                width="stretch",
+            )
+
+        with st.expander("📄 Preview Static Analysis Markdown Report", expanded=False):
+            st.code(sa_md_text, language="markdown")
