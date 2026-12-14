@@ -3,22 +3,33 @@
 from __future__ import annotations
 
 import json
-from typing import List
+from typing import Any, Dict, List, Optional
 
 from .models import FindingCategory, StaticAnalysisResult
 
 
-def format_static_analysis_json(result: StaticAnalysisResult) -> str:
-    """Serialize a StaticAnalysisResult into formatted UTF-8 JSON."""
-    return json.dumps(result.to_dict(), indent=2, ensure_ascii=False) + "\n"
+def format_static_analysis_json(
+    result: StaticAnalysisResult,
+    comparison: Optional[Any] = None,
+) -> str:
+    """Serialize a StaticAnalysisResult (plus optional snapshot comparison) into UTF-8 JSON."""
+    payload: Dict[str, Any] = result.to_dict()
+    if comparison is not None and hasattr(comparison, "to_dict"):
+        payload["comparison"] = comparison.to_dict()
+    return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
 
 
-def format_static_analysis_markdown(result: StaticAnalysisResult) -> str:
+def format_static_analysis_markdown(
+    result: StaticAnalysisResult,
+    comparison: Optional[Any] = None,
+) -> str:
     """Render a complete human-readable Markdown static analysis report."""
     lines: List[str] = [
         "# RuleFlow Static Analysis Report",
         "",
+        f"- **Project Name:** `{result.project_name}`",
         f"- **Source File:** `{result.source_filename}`",
+        f"- **Analysis Timestamp:** `{result.timestamp}`",
         f"- **Analysis Status:** `{result.status.upper()}`",
         f"- **Source Fingerprint:** `{result.source_fingerprint}`",
         f"- **Analyzed Units:** `{result.analyzed_units_count}`",
@@ -36,6 +47,8 @@ def format_static_analysis_markdown(result: StaticAnalysisResult) -> str:
         )
         return "\n".join(lines)
 
+    by_sev = result.findings_by_severity()
+    by_cat = result.findings_by_category()
     lines.extend(
         [
             "## Summary",
@@ -43,7 +56,14 @@ def format_static_analysis_markdown(result: StaticAnalysisResult) -> str:
             f"- **Errors:** {result.error_count}",
             f"- **Warnings:** {result.warning_count}",
             f"- **Informational:** {result.info_count}",
+            f"- **Unused Variables / Parameters:** {result.unused_variable_count}",
+            f"- **Unused Functions:** {result.unused_function_count}",
+            f"- **Unreachable / Dead Code:** {result.unreachable_count}",
+            f"- **High-Complexity Units:** {result.high_complexity_count}",
+            f"- **Average Cyclomatic Complexity:** {result.average_complexity}",
             f"- **Max Cyclomatic Complexity:** {result.max_complexity}",
+            f"- **Findings by Severity:** {by_sev or 'None'}",
+            f"- **Findings by Category:** {by_cat or 'None'}",
             f"- **Project Complexity Thresholds:** Low <= {result.thresholds.low_max}, "
             f"Moderate <= {result.thresholds.moderate_max}, High <= {result.thresholds.high_max}",
             "",
@@ -96,6 +116,21 @@ def format_static_analysis_markdown(result: StaticAnalysisResult) -> str:
             loc = f"Line {sug.line}, Col {sug.column}" if (sug.line and sug.column) else (f"Line {sug.line}" if sug.line else "General")
             advice = f" Consider: {sug.suggestion}" if sug.suggestion else ""
             lines.append(f"- **`{sug.finding_id}`** (`{sug.unit_name}` • {loc}): {sug.title} — {sug.description}{advice}")
+
+    if comparison is not None:
+        lines.extend(["", "## Snapshot Comparison"])
+        if getattr(comparison, "mismatch_warning", None):
+            lines.append(f"- **Warning:** {comparison.mismatch_warning}")
+        if getattr(comparison, "comparable", False):
+            lines.extend(
+                [
+                    f"- **Baseline:** `{comparison.baseline_filename}` (`{comparison.baseline_fingerprint[:10]}`)",
+                    f"- **Current:** `{comparison.current_filename}` (`{comparison.current_fingerprint[:10]}`)",
+                    f"- **New Findings:** {len(comparison.new_findings)}",
+                    f"- **Resolved Findings:** {len(comparison.resolved_findings)}",
+                    f"- **Unchanged Findings:** {len(comparison.unchanged_findings)}",
+                ]
+            )
 
     lines.append("")
     return "\n".join(lines)

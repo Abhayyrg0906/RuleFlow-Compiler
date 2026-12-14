@@ -6,7 +6,7 @@
 
 ## 1. Test Suite Organization (`tests/`)
 
-The suite is organized across 25 test modules covering every compiler phase, differential Python conversion, export studio archives, testing lab, benchmark studio, workspace persistence, IDE editing features, static analysis, and UI workflows:
+The suite is organized across 26 test modules covering every compiler phase, differential Python conversion, export studio archives, testing lab, benchmark studio, workspace persistence, IDE editing features, static analysis, and UI workflows:
 
 | Test File | Coverage Area |
 |---|---|
@@ -35,6 +35,7 @@ The suite is organized across 25 test modules covering every compiler phase, dif
 | [tests/test_complexity.py](../tests/test_complexity.py) | Cyclomatic complexity (`IF`, `ELSE IF`, `WHILE`, optional boolean operators) and configurable `ComplexityThresholds` |
 | [tests/test_static_analysis_reports.py](../tests/test_static_analysis_reports.py) | Static analysis severity/category metadata, JSON serialization, Markdown report output, empty findings, and invalid-source blocking |
 | [tests/test_phase10_audit.py](../tests/test_phase10_audit.py) | Comprehensive Phase 10 verification audit covering unused variables, all 5 built-ins, report suggestions, Export ZIP fingerprint gating, UI filters, Go to Line, thresholds, and Dual Themes |
+| [tests/test_dashboard_upgrade.py](../tests/test_dashboard_upgrade.py) | Advanced Static Analysis Studio upgrade tests (keyword search, severity/line sorting, function fan-in/fan-out hubs, bounded CFG truncation, stable snapshot diffing & file-mismatch guards, report payloads, and Dark/Light UI workflows) |
 
 ---
 

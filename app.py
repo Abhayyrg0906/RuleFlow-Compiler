@@ -7,10 +7,13 @@ visualizing the complete pipeline from source code to TAC virtual machine execut
 import html
 import json
 import os
+import statistics
 import time
 import uuid
 from pathlib import Path
 from typing import Dict, Any, List, Optional
+import altair as alt
+import pandas as pd
 import streamlit as st
 
 from ruleflow.lexer import Lexer, LexerError
@@ -23,7 +26,13 @@ from ruleflow.export_studio import build_export_filename, collect_export_artifac
 from ruleflow.benchmark import (
     MAX_REPETITIONS,
     MAX_WARMUP_RUNS,
+    append_benchmark_history,
+    build_benchmark_csv,
+    build_benchmark_json,
+    build_benchmark_markdown,
     build_benchmark_report,
+    filter_benchmark_history,
+    format_duration_adaptive,
     run_benchmark,
 )
 from ruleflow.testing import (
@@ -52,8 +61,14 @@ from ruleflow.static_analysis import (
     FindingCategory,
     FindingSeverity,
     StaticAnalyzerEngine,
+    append_analysis_history,
+    build_cfg_mermaid,
+    compare_analysis_snapshots,
+    compute_function_hub_metrics,
+    filter_and_sort_findings,
     format_static_analysis_json,
     format_static_analysis_markdown,
+    render_cfg_flow_html,
 )
 from ruleflow.workspace import (
     ArchiveSecurityError,
@@ -3313,8 +3328,18 @@ if "rf_test_confirm_delete_id" not in st.session_state:
     st.session_state["rf_test_confirm_delete_id"] = None
 if "rf_benchmark_result" not in st.session_state:
     st.session_state["rf_benchmark_result"] = None
+if "rf_benchmark_history" not in st.session_state:
+    st.session_state["rf_benchmark_history"] = []
+if "rf_bench_selected_history_id" not in st.session_state:
+    st.session_state["rf_bench_selected_history_id"] = None
+if "rf_bench_confirm_clear_hist" not in st.session_state:
+    st.session_state["rf_bench_confirm_clear_hist"] = False
 if "rf_static_analysis_result" not in st.session_state:
     st.session_state["rf_static_analysis_result"] = None
+if "rf_static_analysis_history" not in st.session_state:
+    st.session_state["rf_static_analysis_history"] = []
+if "rf_sa_confirm_clear_hist" not in st.session_state:
+    st.session_state["rf_sa_confirm_clear_hist"] = False
 if "rf_selected_stage" not in st.session_state:
     st.session_state["rf_selected_stage"] = "source"
 if st.session_state["rf_selected_stage"] not in PIPELINE_STAGE_BY_ID:
@@ -7177,16 +7202,39 @@ with tabs[9]:
 
 
 # Tab 11: Benchmark Studio & Optimization Analysis
+def _reset_bench_cfg_cb() -> None:
+    """Restore Benchmark Studio configuration controls to defaults."""
+    st.session_state["rf_bench_warmup"] = 1
+    st.session_state["rf_bench_reps"] = 5
+    st.session_state["rf_bench_mode_label"] = "Compare Original vs. Optimized"
+
+
 with tabs[10]:
-    bench_fp = compute_source_fingerprint(active_source_text, input_types)
+    bench_proj_id = st.session_state.get("rf_active_project_id")
+    bench_proj_name = st.session_state.get("rf_active_project_name") or "Standalone"
+    bench_history: List[Any] = list(st.session_state.get("rf_benchmark_history", []))
+    _alt_text = "#F5F5F5" if active_theme == "dark" else "#111827"
+    _alt_grid = "#292929" if active_theme == "dark" else "#E2E8F0"
+
+    # Build source target options (Active editor buffer + read-only persisted project files if open)
+    bench_target_options = [f"Active Buffer ({active_file_label})"]
+    if bench_proj_id:
+        try:
+            _b_manifest = _get_workspace_manager().load_project(bench_proj_id, mark_opened=False)
+            for _pf in _b_manifest.source_files:
+                if _pf != active_file_label:
+                    bench_target_options.append(f"Project File: {_pf}")
+        except WorkspaceError:
+            pass
+
     render_html(
         f"""
         <div class="rf-stage-header">
             <div class="rf-stage-title-wrap">
                 <span class="rf-stage-chip">BENCHMARK STUDIO</span>
                 <div>
-                    <h3 class="rf-stage-heading">⏱️ Compiler Benchmark &amp; Optimization Studio</h3>
-                    <p class="rf-stage-desc">Measures per-stage compilation timings and VM execution independently via <code>time.perf_counter()</code> without UI rendering overhead.</p>
+                    <h3 class="rf-stage-heading">⏱️ Compiler Benchmark &amp; Performance Platform</h3>
+                    <p class="rf-stage-desc">Separates pure compiler stages (01–06) from VM execution (07), compares Original vs. Optimized TAC execution using <code>time.perf_counter()</code>, and tracks fingerprint-isolated session history.</p>
                 </div>
             </div>
             <div>
@@ -7196,8 +7244,16 @@ with tabs[10]:
         """
     )
 
-    b_c1, b_c2, b_c3, b_c4 = st.columns([2.0, 2.0, 3.8, 2.2])
-    with b_c1:
+    # 2. Benchmark Configuration Panel
+    cfg_r1_c1, cfg_r1_c2, cfg_r1_c3, cfg_r1_c4 = st.columns([3.4, 1.8, 1.8, 3.0])
+    with cfg_r1_c1:
+        bench_target_choice = st.selectbox(
+            "Benchmark Source Target",
+            options=bench_target_options,
+            key="rf_bench_target_choice",
+            help="Benchmark the active editor buffer or a saved .rf file inside the open workspace project.",
+        )
+    with cfg_r1_c2:
         bench_warmup = st.number_input(
             "Warm-up Runs",
             min_value=0,
@@ -7206,7 +7262,7 @@ with tabs[10]:
             step=1,
             key="rf_bench_warmup",
         )
-    with b_c2:
+    with cfg_r1_c3:
         bench_reps = st.number_input(
             "Repetitions",
             min_value=1,
@@ -7215,16 +7271,55 @@ with tabs[10]:
             step=1,
             key="rf_bench_reps",
         )
-    with b_c3:
-        st.markdown("<div style='height: 1.55rem;'></div>", unsafe_allow_html=True)
+    with cfg_r1_c4:
+        bench_mode_label = st.selectbox(
+            "TAC Execution Comparison",
+            options=[
+                "Compare Original vs. Optimized",
+                "Optimized TAC Only",
+                "Original TAC Only",
+            ],
+            key="rf_bench_mode_label",
+            help="Choose whether to time both Original and Optimized TAC VM runs under identical inputs.",
+        )
+    _mode_lookup = {
+        "Compare Original vs. Optimized": "both",
+        "Optimized TAC Only": "optimized",
+        "Original TAC Only": "original",
+    }
+    bench_mode = _mode_lookup.get(bench_mode_label, "both")
+
+    # Resolve effective source code & label for chosen benchmark target
+    if bench_target_choice.startswith("Project File: ") and bench_proj_id:
+        bench_target_file = bench_target_choice.replace("Project File: ", "", 1)
+        try:
+            bench_target_source = _get_workspace_manager().read_source_file(bench_proj_id, bench_target_file)
+        except WorkspaceError:
+            bench_target_file = active_file_label
+            bench_target_source = active_source_text
+    else:
+        bench_target_file = active_file_label
+        bench_target_source = active_source_text
+
+    bench_fp = compute_source_fingerprint(bench_target_source, input_types)
+
+    b_btn1, b_btn2, b_btn3 = st.columns([4.4, 2.8, 2.8])
+    with b_btn1:
         run_bench_btn = st.button(
             "⚡ Run Benchmark & Optimization Analysis",
             key="rf_bench_run_btn",
             type="primary",
             width="stretch",
         )
-    with b_c4:
-        st.markdown("<div style='height: 1.55rem;'></div>", unsafe_allow_html=True)
+    with b_btn2:
+        st.button(
+            "↩️ Reset Configuration",
+            key="rf_bench_reset_cfg_btn",
+            type="secondary",
+            width="stretch",
+            on_click=_reset_bench_cfg_cb,
+        )
+    with b_btn3:
         clear_bench_btn = st.button(
             "🧹 Clear Benchmark",
             key="rf_bench_clear_btn",
@@ -7235,30 +7330,110 @@ with tabs[10]:
 
     if clear_bench_btn:
         st.session_state["rf_benchmark_result"] = None
+        st.session_state["rf_bench_selected_history_id"] = None
         st.rerun()
 
     if run_bench_btn:
+        matched_hist = filter_benchmark_history(
+            bench_history,
+            source_fingerprint=bench_fp,
+            only_current_fingerprint=True,
+        )
+        prev_matched_res = matched_hist[0].result if matched_hist else None
         with st.spinner("Running compiler & VM benchmark repetitions..."):
             bench_out = run_benchmark(
-                source_code=active_source_text,
-                source_filename=active_file_label,
+                source_code=bench_target_source,
+                source_filename=bench_target_file,
                 input_types=input_types,
                 runtime_inputs=runtime_inputs,
                 warmup_runs=int(bench_warmup),
                 repetitions=int(bench_reps),
+                comparison_mode=bench_mode,
+                project_name=bench_proj_name,
+                previous_result=prev_matched_res,
             )
         st.session_state["rf_benchmark_result"] = bench_out
+        updated_hist = append_benchmark_history(
+            bench_history,
+            bench_out,
+            project_id=bench_proj_id,
+            project_name=bench_proj_name,
+        )
+        st.session_state["rf_benchmark_history"] = updated_hist
+        st.session_state["rf_bench_selected_history_id"] = updated_hist[0].run_id
         st.rerun()
 
+    # Determine active benchmark display result cleanly respecting fingerprint isolation
     bench_res = st.session_state.get("rf_benchmark_result")
     if bench_res is not None and bench_res.source_fingerprint != bench_fp:
         bench_res = None
 
+    # Allow inspecting a matched historical run cleanly if selected
+    matched_hist_runs = filter_benchmark_history(
+        bench_history,
+        source_fingerprint=bench_fp,
+        only_current_fingerprint=True,
+    )
+
+    # 1. Professional Overview Strip (strictly computed from real matched session runs)
+    completed_matched = [
+        h.result
+        for h in matched_hist_runs
+        if h.result.status == "COMPLETED"
+        and h.result.execution_stats is not None
+        and h.result.execution_stats.samples_ms
+    ]
+    exec_means_hist = [r.execution_stats.mean_ms for r in completed_matched if r.execution_stats]
+    eff_pcts_hist = [
+        r.optimization_effectiveness.speedup_pct
+        for r in completed_matched
+        if r.optimization_effectiveness.comparable
+        and r.optimization_effectiveness.speedup_pct is not None
+    ]
+    latest_for_overview = bench_res or (matched_hist_runs[0].result if matched_hist_runs else None)
+
+    st.markdown("#### 📊 Benchmark Overview (Active Source Fingerprint)")
+    ov_b1, ov_b2, ov_b3, ov_b4, ov_b5, ov_b6, ov_b7 = st.columns(7)
+    with ov_b1:
+        st.metric("Benchmark Runs", len(matched_hist_runs))
+    with ov_b2:
+        avg_all_ms = statistics.mean(exec_means_hist) if exec_means_hist else None
+        st.metric("Avg VM Exec", format_duration_adaptive(avg_all_ms))
+    with ov_b3:
+        best_ms = min(exec_means_hist) if exec_means_hist else None
+        st.metric("Best VM Exec", format_duration_adaptive(best_ms))
+    with ov_b4:
+        latest_ms = (
+            latest_for_overview.execution_stats.mean_ms
+            if latest_for_overview
+            and latest_for_overview.execution_stats
+            and latest_for_overview.execution_stats.samples_ms
+            else None
+        )
+        st.metric("Latest VM Exec", format_duration_adaptive(latest_ms))
+    with ov_b5:
+        avg_imp_txt = f"{statistics.mean(eff_pcts_hist):+.2f}%" if eff_pcts_hist else "N/A"
+        st.metric("Avg Opt Speedup", avg_imp_txt)
+    with ov_b6:
+        raw_cnt = (
+            latest_for_overview.optimization_analysis.raw_instruction_count
+            if latest_for_overview and latest_for_overview.optimization_analysis.available
+            else "N/A"
+        )
+        st.metric("Original TAC", raw_cnt)
+    with ov_b7:
+        opt_cnt = (
+            latest_for_overview.optimization_analysis.optimized_instruction_count
+            if latest_for_overview and latest_for_overview.optimization_analysis.available
+            else "N/A"
+        )
+        st.metric("Optimized TAC", opt_cnt)
+
     if bench_res is None:
         render_empty_stage(
             "⏱️",
-            "No Benchmark Data Collected",
-            "Configure warm-up runs and repetitions above, then click <b>⚡ Run Benchmark &amp; Optimization Analysis</b>.",
+            "No Active Benchmark Result for Current Source",
+            "Configure warm-up runs, repetitions, and comparison mode above, then click <b>⚡ Run Benchmark &amp; Optimization Analysis</b> (or select a historical run below).",
         )
     else:
         if bench_res.status != "COMPLETED":
@@ -7267,127 +7442,354 @@ with tabs[10]:
                 f"{bench_res.error_message or 'See details below.'}"
             )
 
-        bm_c1, bm_c2, bm_c3, bm_c4 = st.columns(4)
-        with bm_c1:
-            comp_mean = (
-                f"{bench_res.compilation_total_stats.mean_ms:.3f} ms"
-                if bench_res.compilation_total_stats and bench_res.compilation_total_stats.samples_ms
-                else "Not Available"
+        # Statistical Summary Table (adaptive units + raw ms precision)
+        all_timing_entries = [*bench_res.stage_stats]
+        if bench_res.compilation_total_stats:
+            all_timing_entries.append(bench_res.compilation_total_stats)
+        if bench_res.original_execution_stats and bench_res.comparison_mode == "both":
+            all_timing_entries.append(bench_res.original_execution_stats)
+        if bench_res.execution_stats:
+            all_timing_entries.append(bench_res.execution_stats)
+
+        timing_rows = [
+            {
+                "Operation": st_stat.stage_name,
+                "Mean": format_duration_adaptive(st_stat.mean_ms) if st_stat.samples_ms else "N/A",
+                "Median": format_duration_adaptive(st_stat.median_ms) if st_stat.samples_ms else "N/A",
+                "Min": format_duration_adaptive(st_stat.min_ms) if st_stat.samples_ms else "N/A",
+                "Max": format_duration_adaptive(st_stat.max_ms) if st_stat.samples_ms else "N/A",
+                "Succeeded": st_stat.succeeded_runs,
+                "Failed": st_stat.failed_runs,
+            }
+            for st_stat in all_timing_entries
+        ]
+        st.dataframe(timing_rows, width="stretch", height=320, hide_index=True)
+
+        # 3. Performance Comparison Charts
+        st.markdown("#### 📈 Performance Comparison Visuals")
+        p_row1_c1, p_row1_c2 = st.columns(2)
+        with p_row1_c1:
+            st.caption("Mean vs. Median Execution & Stage Timings (ms)")
+            mm_rows = []
+            for st_stat in [*bench_res.stage_stats, *( [bench_res.execution_stats] if bench_res.execution_stats else [] )]:
+                if st_stat.samples_ms:
+                    mm_rows.append({"Stage": st_stat.stage_name, "Metric": "Mean (ms)", "TimeMs": st_stat.mean_ms})
+                    mm_rows.append({"Stage": st_stat.stage_name, "Metric": "Median (ms)", "TimeMs": st_stat.median_ms})
+            if mm_rows:
+                mm_chart = (
+                    alt.Chart(pd.DataFrame(mm_rows))
+                    .mark_bar()
+                    .encode(
+                        x=alt.X("Stage:N", sort=None, title="Stage / Execution"),
+                        y=alt.Y("TimeMs:Q", title="Time (ms)"),
+                        color=alt.Color("Metric:N", scale=alt.Scale(range=["#8B5CF6", "#38BDF8"])),
+                        xOffset="Metric:N",
+                        tooltip=["Stage:N", "Metric:N", alt.Tooltip("TimeMs:Q", format=".4f", title="Time (ms)")],
+                    )
+                    .properties(height=250)
+                    .configure_axis(labelColor=_alt_text, titleColor=_alt_text, gridColor=_alt_grid)
+                    .configure_legend(labelColor=_alt_text, titleColor=_alt_text)
+                )
+                st.altair_chart(mm_chart, width="stretch")
+            else:
+                st.info("Insufficient timing samples to render Mean vs. Median chart.")
+
+        with p_row1_c2:
+            st.caption("Minimum vs. Maximum Timing Spread (ms)")
+            rng_rows = [
+                {
+                    "Stage": st_stat.stage_name,
+                    "MinMs": st_stat.min_ms,
+                    "MaxMs": st_stat.max_ms,
+                    "MeanMs": st_stat.mean_ms,
+                }
+                for st_stat in [*bench_res.stage_stats, *( [bench_res.execution_stats] if bench_res.execution_stats else [] )]
+                if st_stat.samples_ms
+            ]
+            if rng_rows:
+                base_rng = alt.Chart(pd.DataFrame(rng_rows))
+                rule_layer = base_rng.mark_rule(strokeWidth=3, color="#38BDF8").encode(
+                    x=alt.X("Stage:N", sort=None, title="Stage / Execution"),
+                    y=alt.Y("MinMs:Q", title="Time (ms)"),
+                    y2="MaxMs:Q",
+                    tooltip=[
+                        "Stage:N",
+                        alt.Tooltip("MinMs:Q", format=".4f", title="Min (ms)"),
+                        alt.Tooltip("MaxMs:Q", format=".4f", title="Max (ms)"),
+                        alt.Tooltip("MeanMs:Q", format=".4f", title="Mean (ms)"),
+                    ],
+                )
+                mean_pts = base_rng.mark_point(size=70, filled=True, color="#A78BFA").encode(
+                    x=alt.X("Stage:N", sort=None),
+                    y="MeanMs:Q",
+                )
+                spread_chart = (
+                    (rule_layer + mean_pts)
+                    .properties(height=250)
+                    .configure_axis(labelColor=_alt_text, titleColor=_alt_text, gridColor=_alt_grid)
+                )
+                st.altair_chart(spread_chart, width="stretch")
+            else:
+                st.info("Insufficient samples to display Min–Max spread.")
+
+        p_row2_c1, p_row2_c2 = st.columns(2)
+        with p_row2_c1:
+            st.caption("VM Execution Time Across Measured Repetitions (ms)")
+            rep_rows = []
+            if bench_res.execution_stats and bench_res.execution_stats.samples_ms:
+                label_opt = "Original TAC" if bench_res.comparison_mode == "original" else "Optimized TAC"
+                for idx_s, val_s in enumerate(bench_res.execution_stats.samples_ms, start=1):
+                    rep_rows.append({"Run": idx_s, "Variant": label_opt, "TimeMs": val_s})
+            if (
+                bench_res.comparison_mode == "both"
+                and bench_res.original_execution_stats
+                and bench_res.original_execution_stats.samples_ms
+            ):
+                for idx_s, val_s in enumerate(bench_res.original_execution_stats.samples_ms, start=1):
+                    rep_rows.append({"Run": idx_s, "Variant": "Original TAC", "TimeMs": val_s})
+            if rep_rows:
+                rep_chart = (
+                    alt.Chart(pd.DataFrame(rep_rows))
+                    .mark_line(point=True)
+                    .encode(
+                        x=alt.X("Run:Q", title="Repetition #", axis=alt.Axis(tickMinStep=1)),
+                        y=alt.Y("TimeMs:Q", title="VM Execution Time (ms)"),
+                        color=alt.Color("Variant:N", scale=alt.Scale(range=["#34D399", "#F59E0B"])),
+                        tooltip=["Run:Q", "Variant:N", alt.Tooltip("TimeMs:Q", format=".4f", title="Time (ms)")],
+                    )
+                    .properties(height=240)
+                    .configure_axis(labelColor=_alt_text, titleColor=_alt_text, gridColor=_alt_grid)
+                    .configure_legend(labelColor=_alt_text, titleColor=_alt_text)
+                )
+                st.altair_chart(rep_chart, width="stretch")
+            else:
+                st.info("Execution timing timeline unavailable (Stage 07 did not execute).")
+
+        with p_row2_c2:
+            st.caption("Original vs. Optimized TAC Comparison")
+            eff = bench_res.optimization_effectiveness
+            opt_a = bench_res.optimization_analysis
+            if eff.comparable and eff.original_mean_ms is not None and eff.optimized_mean_ms is not None:
+                cmp_df = pd.DataFrame(
+                    [
+                        {"Variant": "Original TAC", "Metric": "Mean VM Exec (ms)", "Value": eff.original_mean_ms},
+                        {"Variant": "Optimized TAC", "Metric": "Mean VM Exec (ms)", "Value": eff.optimized_mean_ms},
+                    ]
+                )
+                cmp_chart = (
+                    alt.Chart(cmp_df)
+                    .mark_bar()
+                    .encode(
+                        x=alt.X("Variant:N", sort=None, title="IR Variant"),
+                        y=alt.Y("Value:Q", title="Mean VM Time (ms)"),
+                        color=alt.Color("Variant:N", scale=alt.Scale(range=["#F59E0B", "#34D399"]), legend=None),
+                        tooltip=["Variant:N", alt.Tooltip("Value:Q", format=".4f", title="Mean (ms)")],
+                    )
+                    .properties(height=240)
+                    .configure_axis(labelColor=_alt_text, titleColor=_alt_text, gridColor=_alt_grid)
+                )
+                st.altair_chart(cmp_chart, width="stretch")
+            elif opt_a.available:
+                tac_chart_df = pd.DataFrame(
+                    [
+                        {"IR Form": "Original TAC", "Instructions": opt_a.raw_instruction_count},
+                        {"IR Form": "Optimized TAC", "Instructions": opt_a.optimized_instruction_count},
+                    ]
+                )
+                tac_bar = (
+                    alt.Chart(tac_chart_df)
+                    .mark_bar()
+                    .encode(
+                        x=alt.X("IR Form:N", sort=None, title="TAC Representation"),
+                        y=alt.Y("Instructions:Q", title="Instruction Count"),
+                        color=alt.Color("IR Form:N", scale=alt.Scale(range=["#8B5CF6", "#38BDF8"]), legend=None),
+                        tooltip=["IR Form:N", "Instructions:Q"],
+                    )
+                    .properties(height=240)
+                    .configure_axis(labelColor=_alt_text, titleColor=_alt_text, gridColor=_alt_grid)
+                )
+                st.altair_chart(tac_bar, width="stretch")
+            else:
+                st.info("Optimization comparison unavailable because compilation halted before IR optimization.")
+
+        # 4. Optimization Effectiveness & 6. Performance Insights
+        st.markdown("#### ⚡ Optimization Effectiveness & Performance Insights")
+        eff = bench_res.optimization_effectiveness
+        opt_a = bench_res.optimization_analysis
+        ef_c1, ef_c2, ef_c3, ef_c4 = st.columns(4)
+        with ef_c1:
+            st.metric("Runtime Verdict", eff.verdict)
+        with ef_c2:
+            delta_str = (
+                f"{'+' if eff.time_delta_ms > 0 else ''}{format_duration_adaptive(eff.time_delta_ms)}"
+                if eff.time_delta_ms is not None
+                else "N/A"
             )
-            st.metric("Mean Total Compile (01–06)", comp_mean)
-        with bm_c2:
-            exec_mean = (
-                f"{bench_res.execution_stats.mean_ms:.3f} ms"
-                if bench_res.execution_stats and bench_res.execution_stats.samples_ms
-                else "Not Executed"
-            )
-            st.metric("Mean VM Execution (07)", exec_mean)
-        with bm_c3:
-            st.metric(
-                "VM Steps Executed",
-                bench_res.execution_step_count if bench_res.execution_step_count is not None else "N/A",
-            )
-        with bm_c4:
-            bench_rep_txt = build_benchmark_report(bench_res)
-            bench_rep_fname = f"{sanitize_export_stem(active_file_label)}_benchmark_report.txt"
+            st.metric("Exec Time Delta", delta_str)
+        with ef_c3:
+            sp_str = f"{eff.speedup_pct:+.2f}%" if eff.speedup_pct is not None else "N/A"
+            st.metric("Speedup / Regression", sp_str)
+        with ef_c4:
+            if opt_a.available and opt_a.has_meaningful_ratio:
+                ir_lbl = f"-{opt_a.instructions_removed} ({opt_a.reduction_percentage:.1f}%)"
+            elif opt_a.available:
+                ir_lbl = f"-{opt_a.instructions_removed} (0 orig)"
+            else:
+                ir_lbl = "N/A"
+            st.metric("TAC Reduction", ir_lbl)
+
+        st.caption(f"ℹ️ {eff.summary}")
+        if bench_res.insights:
+            for ins in bench_res.insights:
+                st.markdown(f"- {ins}")
+
+        if opt_a.available:
+            with st.expander("📜 Inspect Original vs. Optimized TAC & Applied Transformations", expanded=False):
+                tac_l_col, tac_r_col = st.columns(2)
+                with tac_l_col:
+                    st.caption(f"Original TAC ({opt_a.raw_instruction_count} instructions)")
+                    st.code("\n".join(opt_a.original_tac_lines) or "// Empty", language="text")
+                with tac_r_col:
+                    st.caption(f"Optimized TAC ({opt_a.optimized_instruction_count} instructions)")
+                    st.code("\n".join(opt_a.optimized_tac_lines) or "// Empty", language="text")
+                if opt_a.transformations:
+                    st.markdown(f"**Applied Transformations ({len(opt_a.transformations)}):**")
+                    st.code("\n".join(opt_a.transformations), language="text")
+
+        # 7. Benchmark Report Exports (TXT, JSON, Markdown, CSV)
+        st.markdown("#### 📥 Benchmark Reports")
+        b_stem = sanitize_export_stem(bench_res.source_filename)
+        bench_txt = build_benchmark_report(bench_res)
+        bench_json = build_benchmark_json(bench_res)
+        bench_md = build_benchmark_markdown(bench_res)
+        bench_csv = build_benchmark_csv(bench_res)
+
+        dl_b1, dl_b2, dl_b3, dl_b4 = st.columns(4)
+        with dl_b1:
             st.download_button(
-                label="⬇️ Download Benchmark Report (.txt)",
-                data=bench_rep_txt.encode("utf-8"),
-                file_name=bench_rep_fname,
+                label="⬇️ Report (.txt)",
+                data=bench_txt.encode("utf-8"),
+                file_name=f"{b_stem}_benchmark_report.txt",
                 mime="text/plain",
                 key="rf_bench_dl_report_btn",
                 type="secondary",
                 width="stretch",
             )
-
-        # Stage Timing Table
-        timing_rows = []
-        all_timing_entries = [*bench_res.stage_stats]
-        if bench_res.compilation_total_stats:
-            all_timing_entries.append(bench_res.compilation_total_stats)
-        if bench_res.execution_stats:
-            all_timing_entries.append(bench_res.execution_stats)
-
-        for st_stat in all_timing_entries:
-            timing_rows.append(
-                {
-                    "Operation": st_stat.stage_name,
-                    "Mean (ms)": f"{st_stat.mean_ms:.4f}" if st_stat.samples_ms else "N/A",
-                    "Median (ms)": f"{st_stat.median_ms:.4f}" if st_stat.samples_ms else "N/A",
-                    "Min (ms)": f"{st_stat.min_ms:.4f}" if st_stat.samples_ms else "N/A",
-                    "Max (ms)": f"{st_stat.max_ms:.4f}" if st_stat.samples_ms else "N/A",
-                    "Succeeded": st_stat.succeeded_runs,
-                    "Failed": st_stat.failed_runs,
-                }
+        with dl_b2:
+            st.download_button(
+                label="⬇️ Report (.json)",
+                data=bench_json.encode("utf-8"),
+                file_name=f"{b_stem}_benchmark_report.json",
+                mime="application/json",
+                key="rf_bench_dl_json_btn",
+                type="secondary",
+                width="stretch",
             )
-        st.dataframe(timing_rows, width="stretch", height=320)
+        with dl_b3:
+            st.download_button(
+                label="⬇️ Report (.md)",
+                data=bench_md.encode("utf-8"),
+                file_name=f"{b_stem}_benchmark_report.md",
+                mime="text/markdown",
+                key="rf_bench_dl_md_btn",
+                type="secondary",
+                width="stretch",
+            )
+        with dl_b4:
+            st.download_button(
+                label="⬇️ Metrics (.csv)",
+                data=bench_csv.encode("utf-8"),
+                file_name=f"{b_stem}_benchmark_metrics.csv",
+                mime="text/csv",
+                key="rf_bench_dl_csv_btn",
+                type="secondary",
+                width="stretch",
+            )
 
-        # Benchmark Charts (real measured datasets only)
-        chart_c1, chart_c2 = st.columns(2)
-        with chart_c1:
-            st.caption("Average Compilation Stage Times (ms)")
-            stage_chart_rows = [
-                {"Stage": s.stage_name, "Mean (ms)": s.mean_ms}
-                for s in bench_res.stage_stats
-                if s.samples_ms
+    # 5. Session-Level Benchmark History (Fingerprint-Aware)
+    st.markdown("#### 🕒 Session Benchmark History")
+    if bench_history:
+        bh_c1, bh_c2 = st.columns([3.0, 2.0])
+        with bh_c1:
+            only_curr_hist = st.checkbox(
+                "Show Only Current Source Fingerprint",
+                value=True,
+                key="rf_bench_hist_only_curr",
+            )
+        shown_hist = filter_benchmark_history(
+            bench_history,
+            source_fingerprint=bench_fp,
+            only_current_fingerprint=bool(only_curr_hist),
+        )
+        with bh_c2:
+            if st.button(
+                "🗑️ Clear Benchmark History",
+                key="rf_bench_clear_hist_btn",
+                type="secondary",
+                width="stretch",
+            ):
+                st.session_state["rf_bench_confirm_clear_hist"] = True
+
+        if st.session_state.get("rf_bench_confirm_clear_hist"):
+            st.warning("Confirm clearing all session benchmark history records?")
+            ch1, ch2, _ = st.columns([2.2, 1.8, 6.0])
+            with ch1:
+                if st.button("Confirm Clear History", key="rf_bench_confirm_clear_hist_btn", type="primary", width="stretch"):
+                    st.session_state["rf_benchmark_history"] = []
+                    st.session_state["rf_bench_confirm_clear_hist"] = False
+                    st.session_state["rf_bench_selected_history_id"] = None
+                    st.rerun()
+            with ch2:
+                if st.button("Cancel", key="rf_bench_cancel_clear_hist_btn", type="secondary", width="stretch"):
+                    st.session_state["rf_bench_confirm_clear_hist"] = False
+                    st.rerun()
+
+        if shown_hist:
+            hist_rows = [
+                {
+                    "Run ID": h.run_id,
+                    "Project": h.project_name,
+                    "File": h.source_filename,
+                    "Timestamp": h.timestamp,
+                    "Mode": h.comparison_mode,
+                    "Reps": h.repetitions,
+                    "Avg VM": (
+                        format_duration_adaptive(h.result.execution_stats.mean_ms)
+                        if h.result.execution_stats and h.result.execution_stats.samples_ms
+                        else "N/A"
+                    ),
+                    "Verdict": h.result.optimization_effectiveness.verdict,
+                    "Status": h.result.status,
+                    "Fingerprint": h.source_fingerprint[:10],
+                }
+                for h in shown_hist
             ]
-            if stage_chart_rows:
-                st.bar_chart(stage_chart_rows, x="Stage", y="Mean (ms)", sort=False, width="stretch", height=230)
-            else:
-                st.info("Insufficient successful stage samples to render stage timing chart.")
+            st.dataframe(hist_rows, width="stretch", hide_index=True)
 
-        with chart_c2:
-            st.caption("VM Execution Time Across Measured Repetitions (ms)")
-            if bench_res.execution_stats and bench_res.execution_stats.samples_ms:
-                exec_series = [
-                    {"Run": f"Run {i + 1}", "Time (ms)": val}
-                    for i, val in enumerate(bench_res.execution_stats.samples_ms)
-                ]
-                st.line_chart(exec_series, x="Run", y="Time (ms)", width="stretch", height=230)
-            else:
-                st.info("Execution timing chart unavailable (Stage 07 did not execute).")
-
-        # Optimization Analysis Section
-        st.markdown("#### ⚡ TAC Optimization Analysis")
-        opt_a = bench_res.optimization_analysis
-        if not opt_a.available:
-            st.info("Optimization analysis is unavailable because compilation halted before Code Optimization.")
+            # Inspect past matched run cleanly without letting stale mismatched code masquerade as active
+            if matched_hist_runs:
+                inspect_map = {
+                    f"{h.run_id} • {h.timestamp} ({h.comparison_mode}, {h.repetitions} reps)": h
+                    for h in matched_hist_runs
+                }
+                hi_1, hi_2 = st.columns([3.5, 1.5])
+                with hi_1:
+                    chosen_h_lbl = st.selectbox(
+                        "Inspect Previous Run (Current Source)",
+                        options=list(inspect_map.keys()),
+                        key="rf_bench_hist_select",
+                    )
+                with hi_2:
+                    st.markdown("<div style='height: 1.7rem;'></div>", unsafe_allow_html=True)
+                    if st.button("📥 Load Selected Run", key="rf_bench_load_hist_btn", type="secondary", width="stretch"):
+                        chosen_entry = inspect_map[chosen_h_lbl]
+                        st.session_state["rf_benchmark_result"] = chosen_entry.result
+                        st.session_state["rf_bench_selected_history_id"] = chosen_entry.run_id
+                        st.rerun()
         else:
-            oa1, oa2, oa3, oa4 = st.columns(4)
-            with oa1:
-                st.metric("Original TAC Instructions", opt_a.raw_instruction_count)
-            with oa2:
-                st.metric("Optimized TAC Instructions", opt_a.optimized_instruction_count)
-            with oa3:
-                st.metric("Instructions Removed", opt_a.instructions_removed)
-            with oa4:
-                pct_label = (
-                    f"{opt_a.reduction_percentage:.2f}%"
-                    if opt_a.has_meaningful_ratio
-                    else "N/A (0 Original)"
-                )
-                st.metric("Reduction Percentage", pct_label)
-
-            st.caption(f"ℹ️ {opt_a.note}")
-            tac_chart_rows = [
-                {"IR Form": "Original TAC", "Instructions": opt_a.raw_instruction_count},
-                {"IR Form": "Optimized TAC", "Instructions": opt_a.optimized_instruction_count},
-            ]
-            st.bar_chart(tac_chart_rows, x="IR Form", y="Instructions", sort=False, width="stretch", height=210)
-
-            tac_l_col, tac_r_col = st.columns(2)
-            with tac_l_col:
-                st.caption(f"Original TAC ({opt_a.raw_instruction_count} instructions)")
-                st.code("\n".join(opt_a.original_tac_lines) or "// Empty", language="text")
-            with tac_r_col:
-                st.caption(f"Optimized TAC ({opt_a.optimized_instruction_count} instructions)")
-                st.code("\n".join(opt_a.optimized_tac_lines) or "// Empty", language="text")
-
-            if opt_a.transformations:
-                with st.expander(f"Applied Transformations ({len(opt_a.transformations)})"):
-                    st.code("\n".join(opt_a.transformations), language="text")
-            else:
-                st.caption("No constant folding, propagation, or dead temporary eliminations occurred.")
+            st.info("No benchmark history runs match the current source fingerprint yet. Toggle off filter to view other files.")
+    else:
+        st.caption("Session benchmark history is empty (records remain isolated per project, file, and source fingerprint during this session).")
 
 
 
@@ -8102,6 +8504,12 @@ with tabs[12]:
             help="Optionally include short-circuit boolean AND/OR operators alongside IF, ELSE IF, and WHILE.",
         )
 
+    sa_proj_id = st.session_state.get("rf_active_project_id")
+    sa_proj_name = st.session_state.get("rf_active_project_name") or "Standalone"
+    sa_history = list(st.session_state.get("rf_static_analysis_history", []))
+    _sa_alt_text = "#F5F5F5" if active_theme == "dark" else "#111827"
+    _sa_alt_grid = "#292929" if active_theme == "dark" else "#E2E8F0"
+
     if clear_sa_btn:
         st.session_state["rf_static_analysis_result"] = None
         st.rerun()
@@ -8121,15 +8529,24 @@ with tabs[12]:
                 input_types=input_types,
                 source_filename=active_file_label,
                 strict_semantics=bool(sa_strict_sem),
+                project_name=sa_proj_name,
             )
         st.session_state["rf_static_analysis_result"] = sa_computed
+        st.session_state["rf_static_analysis_history"] = append_analysis_history(
+            sa_history,
+            sa_computed,
+            project_id=sa_proj_id,
+            project_name=sa_proj_name,
+        )
         st.rerun()
+
+    sa_comparison_for_report = None
 
     if sa_result is None:
         render_empty_stage(
             "🔬",
             "Static Analysis Not Run Yet",
-            "Click <b>🔬 Run Static Analysis</b> above to inspect unused variables/parameters, unreachable code, call graphs, CFGs, cyclomatic complexity, and non-mutating optimization advice for <code>"
+            "Click <b>🔬 Run Static Analysis</b> above to inspect unused variables/parameters, unreachable code, call graphs, CFGs, cyclomatic complexity, snapshot diffs, and non-mutating optimization advice for <code>"
             + html.escape(active_file_label)
             + "</code>.",
         )
@@ -8146,23 +8563,34 @@ with tabs[12]:
                     loc = f"Line {ln}, Col {col}" if ln and col else (f"Line {ln}" if ln else "No location")
                     st.error(f"[{cd.get('code', 'ERR')}] ({loc}) {cd.get('message', '')}")
     else:
-        # A. Analysis Overview
-        st.markdown("#### 📊 A. Analysis Overview")
-        ov1, ov2, ov3, ov4, ov5, ov6 = st.columns(6)
-        with ov1:
+        # A. Code Quality Overview (genuine counts, no misleading aggregate score)
+        st.markdown("#### 📊 A. Code Quality Overview")
+        ov_r1 = st.columns(5)
+        with ov_r1[0]:
             st.metric("Total Findings", len(sa_result.findings))
-        with ov2:
+        with ov_r1[1]:
             st.metric("Errors", sa_result.error_count)
-        with ov3:
+        with ov_r1[2]:
             st.metric("Warnings", sa_result.warning_count)
-        with ov4:
+        with ov_r1[3]:
             st.metric("Info Notices", sa_result.info_count)
-        with ov5:
-            st.metric("Rules / Functions", sa_result.analyzed_units_count)
-        with ov6:
-            st.metric("Max Complexity", sa_result.max_complexity)
+        with ov_r1[4]:
+            st.metric("Analyzed Rules & Functions", sa_result.analyzed_units_count)
 
-        # B. Findings Explorer
+        ov_r2 = st.columns(5)
+        with ov_r2[0]:
+            st.metric("Unused Vars / Params", sa_result.unused_variable_count)
+        with ov_r2[1]:
+            st.metric("Unused Functions", sa_result.unused_function_count)
+        with ov_r2[2]:
+            st.metric("Unreachable / Dead", sa_result.unreachable_count)
+        with ov_r2[3]:
+            st.metric("High Complexity Units", sa_result.high_complexity_count)
+        with ov_r2[4]:
+            avg_c_str = f"{sa_result.average_complexity:.2f}" if sa_result.complexity_metrics else "N/A"
+            st.metric("Avg Cyclomatic Complexity", avg_c_str)
+
+        # B. Findings Explorer (Search, Facet Filters, Sorting, Detail View, Go to Line)
         st.markdown("#### 🔎 B. Findings Explorer")
         all_sa_findings = list(sa_result.findings)
         if all_sa_findings:
@@ -8174,8 +8602,9 @@ with tabs[12]:
                 st.session_state["rf_sa_filter_sev"] = list(s_opts)
                 st.session_state["rf_sa_filter_cat"] = list(c_opts)
                 st.session_state["rf_sa_filter_unit"] = list(u_opts)
+                st.session_state["rf_sa_search"] = ""
+                st.session_state["rf_sa_sort"] = "Line Ascending"
 
-            # Sync filter defaults safely whenever analyzed source/options change
             _sa_sync_token = f"{sa_result.source_fingerprint}:{len(all_sa_findings)}"
             if st.session_state.get("_rf_sa_filter_token") != _sa_sync_token:
                 st.session_state["_rf_sa_filter_token"] = _sa_sync_token
@@ -8191,26 +8620,20 @@ with tabs[12]:
                     v for v in st.session_state.get("rf_sa_filter_unit", unit_opts) if v in unit_opts
                 ]
 
-            fc1, fc2, fc3, fc4 = st.columns([2.6, 3.0, 2.8, 1.6])
-            with fc1:
-                sel_sevs = st.multiselect(
-                    "Filter Severity",
-                    options=sev_opts,
-                    key="rf_sa_filter_sev",
+            sf_c1, sf_c2, sf_c3 = st.columns([4.4, 3.2, 2.4])
+            with sf_c1:
+                sa_search_q = st.text_input(
+                    "Search Findings",
+                    key="rf_sa_search",
+                    placeholder="Search title, description, symbol, category...",
                 )
-            with fc2:
-                sel_cats = st.multiselect(
-                    "Filter Category",
-                    options=cat_opts,
-                    key="rf_sa_filter_cat",
+            with sf_c2:
+                sa_sort_label = st.selectbox(
+                    "Sort By",
+                    options=["Line Ascending", "Severity (High -> Low)", "Line Descending"],
+                    key="rf_sa_sort",
                 )
-            with fc3:
-                sel_units = st.multiselect(
-                    "Filter Rule / Function",
-                    options=unit_opts,
-                    key="rf_sa_filter_unit",
-                )
-            with fc4:
+            with sf_c3:
                 st.markdown("<div style='height: 1.7rem;'></div>", unsafe_allow_html=True)
                 st.button(
                     "🧹 Clear Filters",
@@ -8221,13 +8644,27 @@ with tabs[12]:
                     args=(sev_opts, cat_opts, unit_opts),
                 )
 
-            filtered_findings = [
-                f
-                for f in all_sa_findings
-                if f.severity.value in sel_sevs
-                and f.category.value in sel_cats
-                and f.unit_name in sel_units
-            ]
+            fc1, fc2, fc3 = st.columns(3)
+            with fc1:
+                sel_sevs = st.multiselect("Filter Severity", options=sev_opts, key="rf_sa_filter_sev")
+            with fc2:
+                sel_cats = st.multiselect("Filter Category", options=cat_opts, key="rf_sa_filter_cat")
+            with fc3:
+                sel_units = st.multiselect("Filter Rule / Function", options=unit_opts, key="rf_sa_filter_unit")
+
+            _sort_map = {
+                "Line Ascending": "line_asc",
+                "Severity (High -> Low)": "severity_desc",
+                "Line Descending": "line_desc",
+            }
+            filtered_findings = filter_and_sort_findings(
+                all_sa_findings,
+                query=sa_search_q,
+                severities=sel_sevs,
+                categories=sel_cats,
+                units=sel_units,
+                sort_by=_sort_map.get(sa_sort_label, "line_asc"),
+            )
 
             st.caption(f"Showing **{len(filtered_findings)}** of **{len(all_sa_findings)}** static analysis finding(s).")
             if filtered_findings:
@@ -8240,57 +8677,76 @@ with tabs[12]:
                         "Line": str(f.line) if f.line is not None else "—",
                         "Col": str(f.column) if f.column is not None else "—",
                         "Title": f.title,
-                        "Description": f.description,
+                        "Suggestion": f.suggestion or "—",
                     }
                     for f in filtered_findings
                 ]
                 st.dataframe(f_rows, width="stretch", hide_index=True)
 
-                navigable_findings = [f for f in filtered_findings if f.line is not None]
-                if navigable_findings:
-                    nav_map = {
-                        f"{f.finding_id}: {f.title} (Line {f.line})": f
-                        for f in navigable_findings
-                    }
-                    nv1, nv2 = st.columns([3.5, 1.5])
-                    with nv1:
-                        chosen_f_lbl = st.selectbox(
-                            "Select Finding to Highlight in Editor",
-                            options=list(nav_map.keys()),
-                            key="rf_sa_jump_select",
+                # Finding Detail View + Reliable Go to Line Navigation
+                detail_map = {
+                    f"{f.finding_id}: {f.title}" + (f" (Line {f.line})" if f.line is not None else " (No Line)"): f
+                    for f in filtered_findings
+                }
+                nv1, nv2 = st.columns([3.6, 1.4])
+                with nv1:
+                    chosen_f_lbl = st.selectbox(
+                        "Inspect Finding Detail / Highlight Line",
+                        options=list(detail_map.keys()),
+                        key="rf_sa_jump_select",
+                    )
+                    chosen_f = detail_map[chosen_f_lbl]
+                with nv2:
+                    st.markdown("<div style='height: 1.7rem;'></div>", unsafe_allow_html=True)
+                    if st.button(
+                        "📍 Go to Line" if chosen_f.line is not None else "📍 Inspect Unit",
+                        key="rf_sa_jump_btn",
+                        type="secondary",
+                        width="stretch",
+                    ):
+                        _navigate_to_diagnostic_target(
+                            sa_result.source_filename,
+                            chosen_f.line,
+                            chosen_f.column,
+                            "source",
                         )
-                    with nv2:
-                        st.markdown("<div style='height: 1.7rem;'></div>", unsafe_allow_html=True)
-                        if st.button(
-                            "📍 Go to Line",
-                            key="rf_sa_jump_btn",
-                            type="secondary",
-                            width="stretch",
-                        ):
-                            chosen_f = nav_map[chosen_f_lbl]
-                            _navigate_to_diagnostic_target(
-                                sa_result.source_filename,
-                                chosen_f.line,
-                                chosen_f.column,
-                                "source",
-                            )
-                            st.rerun()
+                        st.rerun()
+
+                loc_det = (
+                    f"Line {chosen_f.line}, Col {chosen_f.column}"
+                    if (chosen_f.line and chosen_f.column)
+                    else (f"Line {chosen_f.line}" if chosen_f.line else "Location unavailable")
+                )
+                render_html(
+                    f"""
+                    <div class="rf-diag-card" style="border-left-color: var(--accent-primary); border-color: var(--border-color);">
+                        <div class="rf-diag-header">
+                            <span class="rf-diag-code">[{html.escape(chosen_f.finding_id)} • {html.escape(chosen_f.severity.value)}]</span>
+                            <span class="rf-diag-loc">{html.escape(chosen_f.category.value)} • {html.escape(chosen_f.unit_name)} • {html.escape(loc_det)}</span>
+                        </div>
+                        <div class="rf-diag-msg">{html.escape(chosen_f.title)}</div>
+                        <div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.2rem;">{html.escape(chosen_f.description)}</div>
+                        {"<div class='rf-diag-suggestion'>💡 <b>Suggested Correction:</b> " + html.escape(chosen_f.suggestion) + "</div>" if chosen_f.suggestion else ""}
+                    </div>
+                    """
+                )
             else:
-                st.info("No findings match the selected severity/category/unit filters.")
+                st.info("No findings match the selected search/filter criteria.")
         else:
             st.success("Clean Static Analysis — zero unused variables, unreachable code, unused functions, or elevated complexity warnings detected.")
 
-        # C. Complexity Analysis
-        st.markdown("#### 📈 C. Cyclomatic Complexity Analysis")
+        # C. Complexity Heatmap & Distribution
+        st.markdown("#### 🔥 C. Cyclomatic Complexity Heatmap & Distribution")
         st.caption(
             f"Metric: Base `1` + `IF` + `ELSE IF` + `WHILE`"
             + (" + `AND`/`OR`" if sa_bool_ops else "")
             + f" • Project-Defined Thresholds: Low <= {sa_result.thresholds.low_max}, Moderate <= {sa_result.thresholds.moderate_max}, High <= {sa_result.thresholds.high_max}"
         )
         if sa_result.complexity_metrics:
+            peak_c = sa_result.max_complexity
             comp_rows = [
                 {
-                    "Unit": m.unit_name,
+                    "Unit": f"★ {m.unit_name}" if (m.complexity == peak_c and peak_c > 1) else m.unit_name,
                     "Kind": m.unit_kind,
                     "Complexity": m.complexity,
                     "Classification": m.classification,
@@ -8301,43 +8757,115 @@ with tabs[12]:
                     "AND/OR": m.boolean_operator_count,
                     "Max Nesting": m.max_nesting_depth,
                 }
-                for m in sa_result.complexity_metrics
+                for m in sorted(sa_result.complexity_metrics, key=lambda x: (-x.complexity, x.unit_name))
             ]
-            c_left, c_right = st.columns([1.15, 0.85])
-            with c_left:
-                st.dataframe(comp_rows, width="stretch", hide_index=True)
-            with c_right:
-                chart_rows = [
-                    {"Unit": m.unit_name, "Complexity": m.complexity}
-                    for m in sa_result.complexity_metrics
+            st.dataframe(comp_rows, width="stretch", hide_index=True)
+
+            hm_c1, hm_c2 = st.columns(2)
+            with hm_c1:
+                st.caption("Complexity Heatmap by Rule / Function")
+                hm_df = pd.DataFrame(
+                    [
+                        {
+                            "Unit": m.unit_name,
+                            "Complexity": m.complexity,
+                            "Decisions": m.decision_points,
+                            "Classification": m.classification,
+                        }
+                        for m in sa_result.complexity_metrics
+                    ]
+                )
+                hm_chart = (
+                    alt.Chart(hm_df)
+                    .mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
+                    .encode(
+                        y=alt.Y("Unit:N", sort="-x", title="Rule / Function"),
+                        x=alt.X("Complexity:Q", title="Cyclomatic Complexity"),
+                        color=alt.Color(
+                            "Classification:N",
+                            scale=alt.Scale(
+                                domain=["Low", "Moderate", "High", "Very High"],
+                                range=["#34D399", "#38BDF8", "#FBBF24", "#F87171"],
+                            ),
+                        ),
+                        tooltip=["Unit:N", "Complexity:Q", "Decisions:Q", "Classification:N"],
+                    )
+                    .properties(height=max(180, min(320, len(hm_df) * 34 + 50)))
+                    .configure_axis(labelColor=_sa_alt_text, titleColor=_sa_alt_text, gridColor=_sa_alt_grid)
+                    .configure_legend(labelColor=_sa_alt_text, titleColor=_sa_alt_text)
+                )
+                st.altair_chart(hm_chart, width="stretch")
+
+            with hm_c2:
+                st.caption("Complexity Band Distribution")
+                band_order = ["Low", "Moderate", "High", "Very High"]
+                band_counts = [
+                    {
+                        "Band": b_name,
+                        "Units": sum(1 for m in sa_result.complexity_metrics if m.classification == b_name),
+                    }
+                    for b_name in band_order
                 ]
-                st.bar_chart(chart_rows, x="Unit", y="Complexity", sort=False, width="stretch", height=230)
+                dist_chart = (
+                    alt.Chart(pd.DataFrame(band_counts))
+                    .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+                    .encode(
+                        x=alt.X("Band:N", sort=band_order, title="Project-Defined Classification"),
+                        y=alt.Y("Units:Q", title="Analyzed Unit Count", axis=alt.Axis(tickMinStep=1)),
+                        color=alt.Color(
+                            "Band:N",
+                            scale=alt.Scale(
+                                domain=band_order,
+                                range=["#34D399", "#38BDF8", "#FBBF24", "#F87171"],
+                            ),
+                            legend=None,
+                        ),
+                        tooltip=["Band:N", "Units:Q"],
+                    )
+                    .properties(height=230)
+                    .configure_axis(labelColor=_sa_alt_text, titleColor=_sa_alt_text, gridColor=_sa_alt_grid)
+                )
+                st.altair_chart(dist_chart, width="stretch")
         else:
             st.info("No rules or functions found to compute complexity metrics.")
 
-        # D. Function Call & Control-Flow Analysis
-        st.markdown("#### 🔗 D. Function Call & Control-Flow Analysis")
+        # D. Function Dependency & Control-Flow Explorer
+        st.markdown("#### 🔗 D. Function Dependency & Control-Flow Explorer")
         d_left, d_right = st.columns(2)
         with d_left:
-            st.caption("User-Defined Function Usage")
+            st.caption("Function Fan-In / Fan-Out Dependency Matrix")
             if sa_result.functions:
-                fn_rows = [
+                hub_rows = compute_function_hub_metrics(sa_result.functions, sa_result.call_edges)
+                fn_table_rows = [
                     {
-                        "Function": fn.name,
-                        "Line": str(fn.line),
-                        "Calls": fn.call_count,
-                        "Status": "Unused" if fn.is_unused else "Called",
-                        "Recursive": "Yes" if fn.is_recursive else "No",
-                        "Callers": ", ".join(fn.callers) if fn.callers else "None",
+                        "Function": r["name"],
+                        "Line": str(r["line"]),
+                        "Fan-In (Callers)": r["incoming_calls"],
+                        "Fan-Out (Calls)": r["total_outgoing_targets"],
+                        "Status": (
+                            "Unused"
+                            if r["is_unused"]
+                            else ("High Callers" if r["high_fan_in"] else "Active")
+                        ),
+                        "Recursive": "Yes" if r["is_recursive"] else "No",
+                        "Targets": ", ".join(r["outgoing_targets"]) if r["outgoing_targets"] else "None",
                     }
-                    for fn in sa_result.functions
+                    for r in hub_rows
                 ]
-                st.dataframe(fn_rows, width="stretch", hide_index=True)
+                st.dataframe(fn_table_rows, width="stretch", hide_index=True)
+
+                high_in = [r["name"] for r in hub_rows if r["high_fan_in"]]
+                high_out = [r["name"] for r in hub_rows if r["high_fan_out"]]
+                if high_in or high_out:
+                    st.caption(
+                        f"Hub Insights: High Fan-In (>=2 callers): `{', '.join(high_in) or 'None'}` • "
+                        f"High Fan-Out (>=2 targets): `{', '.join(high_out) or 'None'}`"
+                    )
             else:
                 st.info("No user-defined functions declared in this program.")
 
             if sa_result.call_edges:
-                st.caption("Function Call Graph Edges (User & Built-in)")
+                st.caption("Directed Call Edges (User & Built-in)")
                 edge_rows = [
                     {
                         "Caller": f"{e.caller_kind}:{e.caller_name}",
@@ -8363,16 +8891,17 @@ with tabs[12]:
                     f"Decisions: **{chosen_cfg.decision_points}** • Loops: **{chosen_cfg.loop_count}** • "
                     f"Return Paths: **{chosen_cfg.return_paths}** • Max Nesting: **{chosen_cfg.max_nesting_depth}**"
                 )
-                cfg_edge_rows = [
-                    {
-                        "From": e.source_id,
-                        "Edge": e.label,
-                        "To": e.target_id,
-                    }
-                    for e in chosen_cfg.edges
-                ]
-                st.dataframe(cfg_edge_rows, width="stretch", hide_index=True)
-                with st.expander(f"🧱 CFG Basic Blocks ({len(chosen_cfg.blocks)})", expanded=False):
+                cfg_html_str, cfg_was_trunc = render_cfg_flow_html(chosen_cfg)
+                if cfg_was_trunc:
+                    st.info(f"CFG graph view capped at {len(chosen_cfg.blocks[:24])} blocks for readability (full edge table below).")
+                render_html(cfg_html_str)
+
+                with st.expander(f"🧱 CFG Transitions & Basic Blocks ({len(chosen_cfg.blocks)} blocks, {len(chosen_cfg.edges)} edges)", expanded=False):
+                    cfg_edge_rows = [
+                        {"From": e.source_id, "Edge": e.label, "To": e.target_id}
+                        for e in chosen_cfg.edges
+                    ]
+                    st.dataframe(cfg_edge_rows, width="stretch", hide_index=True)
                     block_rows = [
                         {
                             "Block": b.block_id,
@@ -8384,37 +8913,132 @@ with tabs[12]:
                         for b in chosen_cfg.blocks
                     ]
                     st.dataframe(block_rows, width="stretch", hide_index=True)
+                    mermaid_txt, _ = build_cfg_mermaid(chosen_cfg)
+                    st.code(mermaid_txt, language="text")
             else:
                 st.info("No control-flow units available.")
 
-        # E. Optimization Suggestions
-        st.markdown("#### 💡 E. Non-Mutating Optimization & Refactoring Suggestions")
+        # E. Optimization Suggestions Grouped by Category & Severity
+        st.markdown("#### 💡 E. Optimization & Refactoring Suggestions (Grouped)")
         opt_suggestions = [
             f for f in all_sa_findings if f.category == FindingCategory.OPTIMIZATION_SUGGESTION
         ]
         if opt_suggestions:
+            grouped_sugs: Dict[tuple[str, str], List[Any]] = {}
             for sug in opt_suggestions:
-                loc_str = f"Line {sug.line}, Col {sug.column}" if (sug.line and sug.column) else (f"Line {sug.line}" if sug.line else "General")
-                render_html(
-                    f"""
-                    <div class="rf-diag-card" style="border-left-color: var(--accent-secondary); border-color: var(--border-color);">
-                        <div class="rf-diag-header">
-                            <span class="rf-diag-code" style="color: var(--accent-secondary); border-color: var(--accent-secondary); background: var(--accent-secondary-soft);">[{html.escape(sug.finding_id)}]</span>
-                            <span class="rf-diag-loc">{html.escape(sug.unit_name)} • {html.escape(loc_str)}</span>
-                        </div>
-                        <div class="rf-diag-msg">{html.escape(sug.title)}</div>
-                        <div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 0.25rem;">{html.escape(sug.description)}</div>
-                        {"<div class='rf-diag-suggestion'>💡 <b>Consider:</b> " + html.escape(sug.suggestion) + "</div>" if sug.suggestion else ""}
-                    </div>
-                    """
-                )
+                grouped_sugs.setdefault((sug.category.value, sug.severity.value), []).append(sug)
+            for (g_cat, g_sev), g_items in grouped_sugs.items():
+                with st.expander(f"📌 {g_cat} • {g_sev} ({len(g_items)} item(s))", expanded=True):
+                    for sug in g_items:
+                        loc_str = (
+                            f"Line {sug.line}, Col {sug.column}"
+                            if (sug.line and sug.column)
+                            else (f"Line {sug.line}" if sug.line else "General")
+                        )
+                        render_html(
+                            f"""
+                            <div class="rf-diag-card" style="border-left-color: var(--accent-secondary); border-color: var(--border-color);">
+                                <div class="rf-diag-header">
+                                    <span class="rf-diag-code" style="color: var(--accent-secondary); border-color: var(--accent-secondary); background: var(--accent-secondary-soft);">[{html.escape(sug.finding_id)} • {html.escape(g_sev)}]</span>
+                                    <span class="rf-diag-loc">Unit: {html.escape(sug.unit_name)} • {html.escape(loc_str)}</span>
+                                </div>
+                                <div class="rf-diag-msg">{html.escape(sug.title)}</div>
+                                <div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 0.25rem;">{html.escape(sug.description)}</div>
+                                {"<div class='rf-diag-suggestion'>💡 <b>Consider:</b> " + html.escape(sug.suggestion) + "</div>" if sug.suggestion else ""}
+                            </div>
+                            """
+                        )
         else:
             st.info("No optimization or control-flow refactoring suggestions were triggered for this file.")
 
-        # F. Detailed Reports (JSON & Markdown Downloads)
-        st.markdown("#### 📥 F. Detailed Static Analysis Reports")
-        sa_json_text = format_static_analysis_json(sa_result)
-        sa_md_text = format_static_analysis_markdown(sa_result)
+        # F. Session Analysis History & Snapshot Comparison
+        st.markdown("#### 🕒 F. Session Analysis History & Snapshot Comparison")
+        passed_hist = [h for h in st.session_state.get("rf_static_analysis_history", []) if h.result.status == "passed"]
+        if passed_hist:
+            sh_c1, sh_c2 = st.columns([3.2, 1.8])
+            with sh_c1:
+                hist_sa_rows = [
+                    {
+                        "Run ID": h.run_id,
+                        "Project": h.project_name,
+                        "File": h.source_filename,
+                        "Timestamp": h.timestamp,
+                        "Findings": len(h.result.findings),
+                        "Avg Complexity": h.result.average_complexity,
+                        "Fingerprint": h.source_fingerprint[:10],
+                    }
+                    for h in passed_hist
+                ]
+                st.dataframe(hist_sa_rows, width="stretch", hide_index=True)
+            with sh_c2:
+                if st.button("🗑️ Clear Analysis History", key="rf_sa_clear_hist_btn", type="secondary", width="stretch"):
+                    st.session_state["rf_sa_confirm_clear_hist"] = True
+
+            if st.session_state.get("rf_sa_confirm_clear_hist"):
+                st.warning("Confirm clearing all session static analysis history snapshots?")
+                sch1, sch2, _ = st.columns([2.2, 1.8, 6.0])
+                with sch1:
+                    if st.button("Confirm Clear History", key="rf_sa_confirm_clear_hist_btn", type="primary", width="stretch"):
+                        st.session_state["rf_static_analysis_history"] = []
+                        st.session_state["rf_sa_confirm_clear_hist"] = False
+                        st.rerun()
+                with sch2:
+                    if st.button("Cancel", key="rf_sa_cancel_clear_hist_btn", type="secondary", width="stretch"):
+                        st.session_state["rf_sa_confirm_clear_hist"] = False
+                        st.rerun()
+
+            if len(passed_hist) >= 2:
+                cmp_labels = {
+                    f"{h.run_id} • {h.source_filename} ({h.timestamp}, {len(h.result.findings)} findings)": h
+                    for h in passed_hist
+                }
+                label_keys = list(cmp_labels.keys())
+                cp1, cp2, cp3 = st.columns([3.6, 3.6, 2.8])
+                with cp1:
+                    base_sel_lbl = st.selectbox("Baseline Snapshot", options=label_keys, index=1, key="rf_sa_cmp_base")
+                with cp2:
+                    cur_sel_lbl = st.selectbox("Target Snapshot", options=label_keys, index=0, key="rf_sa_cmp_cur")
+                with cp3:
+                    st.markdown("<div style='height: 1.7rem;'></div>", unsafe_allow_html=True)
+                    allow_cross_file = st.checkbox("Allow Different File Diff", value=False, key="rf_sa_allow_cross_file")
+
+                base_ent = cmp_labels[base_sel_lbl]
+                cur_ent = cmp_labels[cur_sel_lbl]
+                sa_comparison_for_report = compare_analysis_snapshots(
+                    base_ent.result,
+                    cur_ent.result,
+                    baseline_id=base_ent.run_id,
+                    current_id=cur_ent.run_id,
+                    allow_cross_file_comparison=bool(allow_cross_file),
+                )
+                if sa_comparison_for_report.mismatch_warning:
+                    st.warning(sa_comparison_for_report.mismatch_warning)
+                if sa_comparison_for_report.comparable:
+                    cd1, cd2, cd3 = st.columns(3)
+                    with cd1:
+                        st.metric("New Findings", len(sa_comparison_for_report.new_findings))
+                    with cd2:
+                        st.metric("Resolved Findings", len(sa_comparison_for_report.resolved_findings))
+                    with cd3:
+                        st.metric("Unchanged Findings", len(sa_comparison_for_report.unchanged_findings))
+                    if sa_comparison_for_report.complexity_deltas:
+                        delta_rows = [
+                            {
+                                "Unit": f"{d['unit_kind']}: {d['unit_name']}",
+                                "Before": str(d["before"]) if d["before"] is not None else "—",
+                                "After": str(d["after"]) if d["after"] is not None else "—",
+                                "Delta": f"{d['delta']:+d}" if d["delta"] is not None else "New/Removed",
+                            }
+                            for d in sa_comparison_for_report.complexity_deltas
+                        ]
+                        st.dataframe(delta_rows, width="stretch", hide_index=True)
+        else:
+            st.caption("Session analysis history records runs for side-by-side comparison during this session.")
+
+        # G. Detailed Reports (JSON & Markdown Downloads)
+        st.markdown("#### 📥 G. Detailed Static Analysis Reports")
+        sa_json_text = format_static_analysis_json(sa_result, comparison=sa_comparison_for_report)
+        sa_md_text = format_static_analysis_markdown(sa_result, comparison=sa_comparison_for_report)
         sa_stem = sanitize_export_stem(sa_result.source_filename)
 
         dl1, dl2 = st.columns(2)

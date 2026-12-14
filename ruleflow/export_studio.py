@@ -15,7 +15,12 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ruleflow.ast.nodes import ASTNode
-from ruleflow.benchmark import build_benchmark_report
+from ruleflow.benchmark import (
+    build_benchmark_csv,
+    build_benchmark_json,
+    build_benchmark_report,
+)
+from ruleflow.static_analysis import format_static_analysis_json, format_static_analysis_markdown
 from ruleflow.testing import build_test_report, compute_source_fingerprint
 
 EXPORT_ROOT_DIR = "RuleFlow_Export"
@@ -559,6 +564,7 @@ def collect_export_artifacts(
     py_conv_result: Optional[Dict[str, Any]] = None,
     test_suite_result: Optional[Any] = None,
     benchmark_result: Optional[Any] = None,
+    static_analysis_result: Optional[Any] = None,
     timestamp: Optional[datetime] = None,
 ) -> Dict[str, Any]:
     """Assemble validated, non-stale export artifacts and downloadable ZIP payload."""
@@ -675,9 +681,23 @@ def collect_export_artifacts(
         zip_entries[f"{EXPORT_ROOT_DIR}/reports/test_report.txt"] = test_report_text
 
     benchmark_report_text: Optional[str] = None
+    benchmark_json_text: Optional[str] = None
+    benchmark_csv_text: Optional[str] = None
     if benchmark_result is not None and getattr(benchmark_result, "source_fingerprint", None) == current_fp:
         benchmark_report_text = build_benchmark_report(benchmark_result)
+        benchmark_json_text = build_benchmark_json(benchmark_result)
+        benchmark_csv_text = build_benchmark_csv(benchmark_result)
         zip_entries[f"{EXPORT_ROOT_DIR}/reports/benchmark_report.txt"] = benchmark_report_text
+        zip_entries[f"{EXPORT_ROOT_DIR}/reports/benchmark_report.json"] = benchmark_json_text
+        zip_entries[f"{EXPORT_ROOT_DIR}/reports/benchmark_report.csv"] = benchmark_csv_text
+
+    static_analysis_json_text: Optional[str] = None
+    static_analysis_md_text: Optional[str] = None
+    if static_analysis_result is not None and getattr(static_analysis_result, "source_fingerprint", None) == current_fp:
+        static_analysis_json_text = format_static_analysis_json(static_analysis_result)
+        static_analysis_md_text = format_static_analysis_markdown(static_analysis_result)
+        zip_entries[f"{EXPORT_ROOT_DIR}/reports/static_analysis_report.json"] = static_analysis_json_text
+        zip_entries[f"{EXPORT_ROOT_DIR}/reports/static_analysis_report.md"] = static_analysis_md_text
 
     readme_path = f"{EXPORT_ROOT_DIR}/README.txt"
     included_paths = [*zip_entries.keys(), readme_path]
@@ -715,6 +735,10 @@ def collect_export_artifacts(
         "compilation_report_text": compilation_report_text,
         "test_report_text": test_report_text,
         "benchmark_report_text": benchmark_report_text,
+        "benchmark_json_text": benchmark_json_text,
+        "benchmark_csv_text": benchmark_csv_text,
+        "static_analysis_json_text": static_analysis_json_text,
+        "static_analysis_md_text": static_analysis_md_text,
         "readme_text": readme_text,
         "zip_paths": list(zip_entries.keys()),
         "omitted_notes": omitted_notes,

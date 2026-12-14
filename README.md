@@ -205,6 +205,7 @@ RuleFlow-Compiler/
 │   │   ├── complexity.py               # Cyclomatic complexity & project-defined thresholds
 │   │   ├── control_flow.py             # Reusable AST Control Flow Graph (CFG) builder
 │   │   ├── function_analysis.py        # Call graph, unused function & recursion analysis
+│   │   ├── history.py                  # Session history, stable snapshot diffing, hub & CFG views
 │   │   ├── models.py                   # StaticFinding, CFG & ComplexityMetric models
 │   │   ├── report.py                   # UTF-8 JSON & Markdown static analysis reports
 │   │   ├── suggestions.py              # Non-mutating refactoring & optimization suggestions
@@ -251,7 +252,8 @@ RuleFlow-Compiler/
     ├── test_control_flow.py
     ├── test_complexity.py
     ├── test_static_analysis_reports.py
-    └── test_phase10_audit.py
+    ├── test_phase10_audit.py
+    └── test_dashboard_upgrade.py
 ```
 
 ---
